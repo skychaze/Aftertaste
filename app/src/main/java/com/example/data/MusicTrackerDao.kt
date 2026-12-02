@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 data class GenreAggregateRow(
@@ -33,17 +34,45 @@ data class ArtistAggregateRow(
 @Dao
 interface MusicTrackerDao {
     @Query("""
-        SELECT DISTINCT TRIM(genre) AS genre FROM (
-            SELECT genre FROM playback_sessions UNION SELECT genre FROM resolved_genres
-        ) WHERE TRIM(genre) != '' ORDER BY genre COLLATE NOCASE
+        SELECT MIN(TRIM(genre)) AS genre FROM (
+            SELECT genre FROM playback_sessions
+            WHERE durationSeconds >= 5
+              AND title IS NOT NULL AND TRIM(title) != ''
+              AND LOWER(TRIM(title)) NOT IN (
+                  'no music playing', 'youtube music', 'music track', 'waiting for youtube music',
+                  'background audio active', 'background music playing', 'media player',
+                  'youtube music track', 'syncing track info...', 'detecting...',
+                  'detecting track...', 'unknown track'
+              )
+              AND sourcePackage NOT IN (
+                  'com.google.android.youtube',
+                  'com.google.android.apps.youtube.kids',
+                  'com.google.android.apps.youtube.unplugged'
+              )
+            UNION
+            SELECT genre FROM resolved_genres
+        ) WHERE genre IS NOT NULL AND TRIM(genre) != ''
+        GROUP BY LOWER(TRIM(genre))
+        ORDER BY genre COLLATE NOCASE
     """)
     fun getExistingGenres(): Flow<List<String>>
 
     @Query("SELECT * FROM liked_tracks ORDER BY likedAt DESC, trackKey")
     fun getLikedTracks(): Flow<List<LikedTrackEntity>>
 
+    @Query("SELECT * FROM liked_tracks")
+    suspend fun getAllLikedTracksSync(): List<LikedTrackEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun likeTrack(track: LikedTrackEntity)
+
+    @Query("""
+        UPDATE liked_tracks
+        SET artworkUrl = :artworkUrl
+        WHERE trackKey = :trackKey
+          AND (artworkUrl IS NULL OR TRIM(artworkUrl) = '' OR (artworkUrl NOT LIKE '/%' AND :artworkUrl LIKE '/%'))
+    """)
+    suspend fun updateLikedTrackArtworkIfBetter(trackKey: String, artworkUrl: String)
 
     @Query("DELETE FROM liked_tracks WHERE trackKey = :trackKey")
     suspend fun unlikeTrack(trackKey: String)
@@ -54,8 +83,45 @@ interface MusicTrackerDao {
     @Query("SELECT * FROM resolved_genres WHERE trackKey = :trackKey")
     suspend fun getResolvedGenre(trackKey: String): ResolvedGenreEntity?
 
+    @Query("SELECT * FROM resolved_genres")
+    suspend fun getAllResolvedGenresSync(): List<ResolvedGenreEntity>
+
+    @Query("DELETE FROM resolved_genres WHERE trackKey = :trackKey")
+    suspend fun deleteResolvedGenre(trackKey: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun putResolvedGenre(result: ResolvedGenreEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertResolvedGenreIfAbsent(result: ResolvedGenreEntity): Long
+
+    @Query("""
+        UPDATE resolved_genres
+        SET genre = :genre, confidence = :confidence, source = :source, resolvedAt = :resolvedAt
+        WHERE trackKey = :trackKey AND source != 'manual'
+    """)
+    suspend fun updateResolvedGenreIfNotManual(
+        trackKey: String,
+        genre: String,
+        confidence: Double,
+        source: String,
+        resolvedAt: Long
+    )
+
+    @Transaction
+    suspend fun putResolvedGenreIfNotManual(result: ResolvedGenreEntity): String {
+        val inserted = insertResolvedGenreIfAbsent(result)
+        if (inserted == -1L) {
+            updateResolvedGenreIfNotManual(
+                result.trackKey,
+                result.genre,
+                result.confidence,
+                result.source,
+                result.resolvedAt
+            )
+        }
+        return getResolvedGenre(result.trackKey)?.genre ?: result.genre
+    }
 
 
     @Query("DELETE FROM resolved_genres")
@@ -161,7 +227,7 @@ interface MusicTrackerDao {
               'youtube music track', 'syncing track info...', 'detecting...',
               'detecting track...', 'unknown track'
           )
-          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids')
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
         GROUP BY COALESCE(NULLIF(TRIM(genre), ''), 'Other')
         ORDER BY totalSeconds DESC
         """
@@ -174,7 +240,7 @@ interface MusicTrackerDao {
                COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist') AS artist,
                MAX(album) AS album,
                COALESCE(NULLIF(TRIM(genre), ''), 'Other') AS genre,
-               MAX(artworkUrl) AS artworkUrl,
+               COALESCE(MAX(CASE WHEN artworkUrl LIKE '/%' THEN artworkUrl END), MAX(artworkUrl)) AS artworkUrl,
                COALESCE(SUM(durationSeconds), 0) AS totalSeconds,
                COALESCE(SUM(playCount), 0) AS playCount,
                MAX(startTime) AS lastPlayedTimestamp
@@ -189,7 +255,7 @@ interface MusicTrackerDao {
               'youtube music track', 'syncing track info...', 'detecting...',
               'detecting track...', 'unknown track'
           )
-          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids')
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
         GROUP BY LOWER(TRIM(title)), LOWER(COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist'))
         ORDER BY totalSeconds DESC
         LIMIT :limit
@@ -208,7 +274,7 @@ interface MusicTrackerDao {
                COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist') AS artist,
                MAX(album) AS album,
                COALESCE(NULLIF(TRIM(genre), ''), 'Other') AS genre,
-               MAX(artworkUrl) AS artworkUrl,
+               COALESCE(MAX(CASE WHEN artworkUrl LIKE '/%' THEN artworkUrl END), MAX(artworkUrl)) AS artworkUrl,
                COALESCE(SUM(durationSeconds), 0) AS totalSeconds,
                COALESCE(SUM(playCount), 0) AS playCount,
                MAX(startTime) AS lastPlayedTimestamp
@@ -224,7 +290,7 @@ interface MusicTrackerDao {
               'youtube music track', 'syncing track info...', 'detecting...',
               'detecting track...', 'unknown track'
           )
-          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids')
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
         GROUP BY LOWER(TRIM(title)), LOWER(COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist')), COALESCE(NULLIF(TRIM(genre), ''), 'Other')
         ORDER BY CASE WHEN :sort = 'RECENT' THEN MAX(startTime) END DESC,
                  CASE WHEN :sort = 'PLAYS' THEN SUM(playCount) END DESC,
@@ -258,7 +324,7 @@ interface MusicTrackerDao {
               'youtube music track', 'syncing track info...', 'detecting...',
               'detecting track...', 'unknown track'
           )
-          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids')
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
         GROUP BY LOWER(COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist'))
         ORDER BY totalSeconds DESC, artist COLLATE NOCASE
         """
@@ -271,7 +337,7 @@ interface MusicTrackerDao {
                COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist') AS artist,
                MAX(album) AS album,
                COALESCE(NULLIF(TRIM(genre), ''), 'Other') AS genre,
-               MAX(artworkUrl) AS artworkUrl,
+               COALESCE(MAX(CASE WHEN artworkUrl LIKE '/%' THEN artworkUrl END), MAX(artworkUrl)) AS artworkUrl,
                COALESCE(SUM(durationSeconds), 0) AS totalSeconds,
                COALESCE(SUM(playCount), 0) AS playCount,
                MAX(startTime) AS lastPlayedTimestamp
@@ -289,7 +355,7 @@ interface MusicTrackerDao {
               'youtube music track', 'syncing track info...', 'detecting...',
               'detecting track...', 'unknown track'
           )
-          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids')
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
         GROUP BY LOWER(TRIM(title)), LOWER(COALESCE(NULLIF(TRIM(artist), ''), 'Unknown Artist'))
         LIMIT 1
         """
@@ -308,14 +374,22 @@ interface MusicTrackerDao {
     @Query(
         """
         SELECT * FROM playback_sessions
-        WHERE title IS NULL
-           OR TRIM(title) = ''
-           OR LOWER(TRIM(title)) IN (
-               'background audio active', 'background music playing', 'no music playing',
-               'youtube music', 'music track', 'media player', 'youtube music track',
-               'syncing track info...', 'detecting...', 'detecting track...', 'unknown track'
-           )
-           OR sourcePackage IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids')
+        WHERE isOpen = 0
+          AND (
+              title IS NULL
+              OR TRIM(title) = ''
+              OR LOWER(TRIM(title)) IN (
+                  'background audio active', 'background music playing', 'no music playing',
+                  'youtube music', 'waiting for youtube music', 'music track', 'media player',
+                  'youtube music track', 'syncing track info...', 'detecting...',
+                  'detecting track...', 'unknown track'
+              )
+              OR sourcePackage IN (
+                  'com.google.android.youtube',
+                  'com.google.android.apps.youtube.kids',
+                  'com.google.android.apps.youtube.unplugged'
+              )
+          )
         """
     )
     suspend fun getCorruptSessionsSync(): List<PlaybackSessionEntity>
@@ -323,7 +397,7 @@ interface MusicTrackerDao {
     @Query("SELECT * FROM playback_sessions ORDER BY endTime DESC LIMIT :limit")
     suspend fun getRecentSessionsSync(limit: Int): List<PlaybackSessionEntity>
 
-    @Query("SELECT * FROM playback_sessions WHERE durationSeconds < 5 AND id != :activeSessionId")
+    @Query("SELECT * FROM playback_sessions WHERE durationSeconds < 5 AND isOpen = 0 AND id != :activeSessionId")
     suspend fun getShortSessionsSync(activeSessionId: Long = -1L): List<PlaybackSessionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -347,7 +421,7 @@ interface MusicTrackerDao {
     @Query("SELECT * FROM playback_sessions WHERE id = :sessionId")
     suspend fun getSessionById(sessionId: Long): PlaybackSessionEntity?
 
-    @Query("UPDATE playback_sessions SET endTime = MAX(endTime, :endTime), durationSeconds = MAX(durationSeconds, :durationSeconds), dailyDurations = :dailyDurations, isOpen = CASE WHEN :closeSession THEN 0 ELSE isOpen END WHERE id = :sessionId")
+    @Query("UPDATE playback_sessions SET endTime = MAX(endTime, :endTime), durationSeconds = MAX(durationSeconds, :durationSeconds), dailyDurations = COALESCE(:dailyDurations, dailyDurations), isOpen = CASE WHEN :closeSession THEN 0 ELSE isOpen END WHERE id = :sessionId")
     suspend fun updateSession(sessionId: Long, endTime: Long, durationSeconds: Long, dailyDurations: String?, closeSession: Boolean)
 
     @Query("UPDATE playback_sessions SET isOpen = 1 WHERE id = :sessionId")
@@ -368,7 +442,7 @@ interface MusicTrackerDao {
     @Query("UPDATE playback_sessions SET title = :title, artist = :artist, album = :album, genre = :genre, artworkUrl = COALESCE(:artworkUrl, artworkUrl) WHERE id = :sessionId")
     suspend fun updateSessionDetails(sessionId: Long, title: String, artist: String, album: String, genre: String, artworkUrl: String? = null)
 
-    @Query("UPDATE playback_sessions SET artist = '' WHERE artist = 'YouTube Music'")
+    @Query("UPDATE playback_sessions SET artist = '' WHERE LOWER(TRIM(COALESCE(artist, ''))) IN ('youtube music', 'waiting for youtube music', 'unknown artist')")
     suspend fun cleanPlaceholderArtists()
 
     @Query("DELETE FROM daily_stats WHERE totalPlayTimeSeconds <= 0 AND sessionCount <= 0")
