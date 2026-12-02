@@ -67,7 +67,9 @@ object YouTubeHelper {
     ): Boolean {
         if (isYouTubeVideoPackage(pkg)) return true
 
-        val combined = "$title $text $subText".lowercase(Locale.ROOT)
+        val combined = listOfNotNull(title, text, subText)
+            .joinToString(" ")
+            .lowercase(Locale.ROOT)
         // If not explicit YouTube Music, check if title/text refers to YouTube video/channel
         if (!isYouTubeMusic(pkg)) {
             if (combined.contains("• youtube") ||

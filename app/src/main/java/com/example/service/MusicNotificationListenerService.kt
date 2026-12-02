@@ -12,7 +12,6 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.example.tracker.MusicTrackerEngine
 import com.example.tracker.YouTubeHelper
-import java.util.Locale
 
 class MusicNotificationListenerService : NotificationListenerService() {
 
@@ -54,6 +53,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
             Log.e(TAG, "Notification listener operation failed", e)
         }
         sessionManager = null
+        MusicTrackerEngine.getExisting()?.onNotificationListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -79,14 +79,14 @@ class MusicNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    fun extractAndNotifyMedia(sbn: StatusBarNotification) {
+    fun extractAndNotifyMedia(sbn: StatusBarNotification): Boolean {
         try {
             val pkg = sbn.packageName ?: ""
             // Guard against YouTube video apps (main YouTube, kids, tv)
-            if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return
+            if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return false
 
-            val notif = sbn.notification ?: return
-            val extras = notif.extras ?: return
+            val notif = sbn.notification ?: return false
+            val extras = notif.extras ?: return false
 
             // Check if there is a MediaSession token attached to the notification
             val token = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -100,8 +100,10 @@ class MusicNotificationListenerService : NotificationListenerService() {
                 val controller = MediaController(this, token)
                 // Ensure the controller does not belong to a YouTube Video player
                 if (!YouTubeHelper.isYouTubeVideoPackage(controller.packageName)) {
-                    notifyEngine(listOf(controller))
+                    MusicTrackerEngine.getExisting()?.onSingleControllerFromNotification(controller)
+                    return true
                 }
+                return false
             } else {
                 // Non-token notification: MUST be a verified ongoing transport notification with active music audio
                 val audioManager = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
@@ -111,7 +113,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
 
                 if (!sbn.isOngoing || !isMusicPlaying || (!isTransport && !hasActions)) {
                     // Not an active media playback notification, ignore to prevent false tracking
-                    return
+                    return false
                 }
 
                 // Extract metadata directly from notification extras as fallback
@@ -121,7 +123,7 @@ class MusicNotificationListenerService : NotificationListenerService() {
 
                 // Filter out YouTube video metadata or non-music notifications
                 if (YouTubeHelper.isYouTubeVideoNotification(pkg, rawTitle, rawText, rawSubText)) {
-                    return
+                    return false
                 }
 
                 if (!rawTitle.isNullOrBlank() && 
@@ -152,11 +154,13 @@ class MusicNotificationListenerService : NotificationListenerService() {
                         isYt = isYt,
                         bitmap = notifBitmap
                     )
+                    return true
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed extracting notification media: ${e.message}")
         }
+        return false
     }
 
     private fun checkActiveNotifications() {
@@ -175,9 +179,10 @@ class MusicNotificationListenerService : NotificationListenerService() {
     }
 
     private fun refreshSessions() {
+        val manager = sessionManager ?: return
         try {
             val component = ComponentName(this, MusicNotificationListenerService::class.java)
-            val activeSessions = sessionManager?.getActiveSessions(component)?.filter { ctrl ->
+            val activeSessions = manager.getActiveSessions(component)?.filter { ctrl ->
                 !YouTubeHelper.isYouTubeVideoPackage(ctrl.packageName)
             }
             notifyEngine(activeSessions)

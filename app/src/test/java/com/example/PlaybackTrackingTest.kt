@@ -30,6 +30,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.test.resetMain
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -331,6 +332,249 @@ class PlaybackTrackingTest {
         }
     }
 
+    @Test
+    fun `elapsed realtime reconciliation credits full duration across ticker sleep gap`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val engine = newEngine(context, MusicTrackerRepository(database.musicTrackerDao(), database))
+        var fakeElapsedMs = 10_000L
+        engine.elapsedRealtimeProvider = { fakeElapsedMs }
+        runCurrent()
+        val session = MediaSession(context, "Sleep reconciliation")
+        val controller = controller(context, session)
+        val controllerShadow = shadowOf(controller)
+        seedResolvers(context, "Sleep Song", "Sleep Artist")
+        engine.setFilterOnlyYouTubeMusic(false)
+        publishMetadata(controllerShadow, "Sleep Song", "Sleep Artist", 240_000L)
+        publishState(controllerShadow, PlaybackState.STATE_PLAYING, 0L)
+        session.isActive = true
+
+        try {
+            invoke(engine, "switchActiveController", controller)
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+            assertTrue(engine.getCurrentDbSessionId() != null)
+
+            // Simulate 2 minutes of screen-off audio offload with no ticker wakeups
+            fakeElapsedMs += 120_000L
+            advanceTimeBy(1_000L)
+            runCurrent()
+            assertEquals(120L, engine.uiState.value.currentSessionSeconds)
+            assertEquals(120L, engine.uiState.value.todayTotalSeconds)
+
+            // Simulate another 45 seconds before playback stops without an intervening tick
+            fakeElapsedMs += 45_000L
+            publishState(controllerShadow, PlaybackState.STATE_STOPPED, 165_000L)
+            runCurrent()
+            settle(engine)
+
+            assertEquals(165L, engine.uiState.value.currentSessionSeconds)
+            val row = database.musicTrackerDao().getAllSessionsSync().single()
+            assertEquals(165L, row.durationSeconds)
+            assertFalse(row.isOpen)
+            assertEquals(165L, PlaybackSessionDurations.parse(row.dailyDurations).values.sum())
+            assertEquals(165L, database.musicTrackerDao().getDailyStatSync(row.date)?.totalPlayTimeSeconds)
+        } finally {
+            session.release()
+            engine.onPlaybackPausedOrStopped()
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            invoke(engine, "stopTicker")
+            settle(engine)
+            cancelEngine(engine)
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `handleMetadata starts tracking when STATE_PLAYING arrives before real metadata`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val engine = newEngine(context, MusicTrackerRepository(database.musicTrackerDao(), database))
+        runCurrent()
+        val session = MediaSession(context, "Late metadata")
+        val controller = controller(context, session)
+        val controllerShadow = shadowOf(controller)
+        seedResolvers(context, "Late Metadata Song", "Late Artist")
+        publishState(controllerShadow, PlaybackState.STATE_PLAYING, 0L)
+        session.isActive = true
+
+        try {
+            invoke(engine, "switchActiveController", controller)
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+            assertFalse(engine.uiState.value.isActivelyPlaying)
+            assertEquals(null, engine.getCurrentDbSessionId())
+
+            publishMetadata(controllerShadow, "Late Metadata Song", "Late Artist", 210_000L)
+            runCurrent()
+            settle(engine)
+
+            assertTrue(engine.uiState.value.isActivelyPlaying)
+            assertEquals("Late Metadata Song", engine.uiState.value.trackTitle)
+            assertTrue(engine.getCurrentDbSessionId() != null)
+            advancePlayback(2)
+            assertTrue(engine.uiState.value.currentSessionSeconds >= 2L)
+        } finally {
+            session.release()
+            engine.onPlaybackPausedOrStopped()
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            invoke(engine, "stopTicker")
+            settle(engine)
+            cancelEngine(engine)
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `evaluateControllers attaches to buffering session and tracks once playing`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val engine = newEngine(context, MusicTrackerRepository(database.musicTrackerDao(), database))
+        runCurrent()
+        val session = MediaSession(context, "Buffering start")
+        val controller = controller(context, session)
+        val controllerShadow = shadowOf(controller)
+        seedResolvers(context, "Buffered Start", "Buffered Artist")
+        publishMetadata(controllerShadow, "Buffered Start", "Buffered Artist", 200_000L, notify = false)
+        publishState(controllerShadow, PlaybackState.STATE_BUFFERING, 0L)
+        session.isActive = true
+
+        try {
+            engine.onSessionsChangedFromService(listOf(controller))
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+            assertFalse(engine.uiState.value.isActivelyPlaying)
+            assertEquals("Buffered Start", engine.uiState.value.trackTitle)
+
+            publishState(controllerShadow, PlaybackState.STATE_PLAYING, 0L)
+            runCurrent()
+            settle(engine)
+
+            assertTrue(engine.uiState.value.isActivelyPlaying)
+            assertTrue(engine.getCurrentDbSessionId() != null)
+        } finally {
+            session.release()
+            engine.onPlaybackPausedOrStopped()
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            invoke(engine, "stopTicker")
+            settle(engine)
+            cancelEngine(engine)
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `single controller notification from another app does not wipe active playing controller`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val engine = newEngine(context, MusicTrackerRepository(database.musicTrackerDao(), database))
+        runCurrent()
+        val ytSession = MediaSession(context, "YT Music active")
+        val ytController = controller(context, ytSession)
+        val ytShadow = shadowOf(ytController)
+        val spotifySession = MediaSession(context, "Spotify paused")
+        val spotifyController = MediaController(context, spotifySession.sessionToken).also {
+            shadowOf(it).setPackageName("com.spotify.music")
+        }
+        val spotifyShadow = shadowOf(spotifyController)
+        val browserSession = MediaSession(context, "Browser media")
+        val browserController = MediaController(context, browserSession.sessionToken).also {
+            shadowOf(it).setPackageName("com.android.chrome")
+        }
+        seedResolvers(context, "Active YT Song", "YT Artist")
+        engine.setFilterOnlyYouTubeMusic(false)
+        publishMetadata(ytShadow, "Active YT Song", "YT Artist", 240_000L, notify = false)
+        publishState(ytShadow, PlaybackState.STATE_PLAYING, 0L)
+        publishMetadata(spotifyShadow, "Paused Spotify Song", "Spotify Artist", 180_000L, notify = false)
+        publishState(spotifyShadow, PlaybackState.STATE_PAUSED, 30_000L)
+        ytSession.isActive = true
+        spotifySession.isActive = true
+        browserSession.isActive = true
+
+        try {
+            engine.onSessionsChangedFromService(listOf(ytController))
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+            val ytSessionId = engine.getCurrentDbSessionId() ?: error("YT Music session was not attached")
+            assertTrue(engine.uiState.value.isActivelyPlaying)
+
+            engine.onSingleControllerFromNotification(spotifyController)
+            engine.onSingleControllerFromNotification(browserController)
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+
+            assertTrue(engine.uiState.value.isActivelyPlaying)
+            assertEquals("Active YT Song", engine.uiState.value.trackTitle)
+            assertEquals(ytSessionId, engine.getCurrentDbSessionId())
+            advancePlayback(2)
+            assertTrue(engine.uiState.value.currentSessionSeconds >= 2L)
+        } finally {
+            ytSession.release()
+            spotifySession.release()
+            browserSession.release()
+            engine.onPlaybackPausedOrStopped()
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            invoke(engine, "stopTicker")
+            settle(engine)
+            cancelEngine(engine)
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `cleanArtistName and normalizeTrackTitle preserve leading ft and symbol titles`() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val engine = newEngine(context, MusicTrackerRepository(database.musicTrackerDao(), database))
+        runCurrent()
+
+        try {
+            assertEquals("FT Island", engine.cleanArtistName("FT Island"))
+            assertEquals("The Weeknd", engine.cleanArtistName("The Weeknd ft. Daft Punk"))
+            assertEquals("The Weeknd", engine.cleanArtistName("The Weeknd feat. Daft Punk"))
+            assertEquals("The Weeknd", engine.cleanArtistName("The Weeknd featuring Daft Punk"))
+            assertTrue(engine.isSameTrack("♥", "Artist", "♥", "Artist"))
+            assertTrue(engine.isSameTrack("(Live)", "FT Island", "(Live)", "FT Island"))
+            assertEquals("ft worth", engine.normalizeTrackTitle("FT Worth"))
+            assertEquals("starboy", engine.normalizeTrackTitle("Starboy (ft. Daft Punk)"))
+            assertEquals("starboy", engine.normalizeTrackTitle("Starboy ft. Daft Punk"))
+        } finally {
+            invoke(engine, "stopTicker")
+            settle(engine)
+            cancelEngine(engine)
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
     private fun newEngine(context: Context, repository: MusicTrackerRepository): MusicTrackerEngine =
         MusicTrackerEngine::class.java.getDeclaredConstructor(Context::class.java, MusicTrackerRepository::class.java)
             .apply { isAccessible = true }
@@ -396,9 +640,8 @@ class PlaybackTrackingTest {
 
     private suspend fun TestScope.advancePlayback(seconds: Int) {
         repeat(seconds) {
-            advanceTimeBy(1_000L)
-            runCurrent()
             shadowOf(Looper.getMainLooper()).idleFor(1_000L, TimeUnit.MILLISECONDS)
+            advanceTimeBy(1_000L)
             runCurrent()
         }
     }
