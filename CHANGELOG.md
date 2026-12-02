@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.15](https://github.com/skychaze/Aftertaste/compare/v1.2.14...v1.2.15) (2026-12-02)
+
+
+### Bug Fixes
+
+* reconcile playback durations and fix code review bugs ([#51](https://github.com/skychaze/Aftertaste/issues/51)) ([cb3c8cb](https://github.com/skychaze/Aftertaste/commit/cb3c8cb590c61622bf01794fba8f46006d70def4))
+
 ## [1.2.14](https://github.com/skychaze/Aftertaste/compare/v1.2.13...v1.2.14) (2026-10-08)
 
 
