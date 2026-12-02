@@ -157,7 +157,12 @@ fun YearlyAnalyticsView(
                         fontSize = 13.sp,
                         color = BentoTextSecondary,
                     )
-                    MonthlyRhythm(state.monthlyBreakdown, selectedMonth, { chosenMonth = it })
+                    MonthlyRhythm(
+                        state.monthlyBreakdown,
+                        state.selectedYear,
+                        selectedMonth,
+                        { chosenMonth = it },
+                    )
                     MonthDetail(
                         state.monthlyBreakdown,
                         state.selectedYear,
@@ -181,17 +186,18 @@ fun YearlyAnalyticsView(
 @Composable
 private fun MonthlyRhythm(
     months: List<MonthChartItem>,
+    selectedYear: Int,
     selectedMonth: Int,
     onSelectMonth: (Int) -> Unit,
 ) {
     val maximum = months.maxOfOrNull { it.totalSeconds }?.coerceAtLeast(1L) ?: 1L
     val scrollState = rememberScrollState()
-    val initialScroll =
+    val targetScroll =
         with(LocalDensity.current) {
             (56.dp * (months.indexOfFirst { it.monthNumber == selectedMonth } - 2).coerceAtLeast(0))
                 .roundToPx()
         }
-    LaunchedEffect(Unit) { scrollState.scrollTo(initialScroll) }
+    LaunchedEffect(selectedYear, selectedMonth) { scrollState.scrollTo(targetScroll) }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -59,11 +60,13 @@ fun DailyListeningView(
     onPlaybackCommand: (com.example.tracker.PlaybackCommand) -> Unit = {},
     onSeek: (Long) -> Unit = {},
     onTrackLiked: (String, String, String?, Boolean) -> Unit = { _, _, _, _ -> },
-    dateLabel: String = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date()),
+    dateLabel: String = rememberTodayDateLabel(state.todayDate),
     onEditTrackGenre: ((com.example.ui.UniqueTrackItem, String) -> Unit)? = null,
 ) {
     var selectedTrack by remember { mutableStateOf<com.example.ui.UniqueTrackItem?>(null) }
     var isEditingGoal by remember { mutableStateOf(false) }
+    val likedKeys =
+        remember(state.likedTracks) { state.likedTracks.mapTo(hashSetOf()) { it.trackKey } }
     val tracker = state.trackerState
     val totalSeconds = tracker.todayTotalSeconds
 
@@ -106,9 +109,9 @@ fun DailyListeningView(
             onOpenYtMusic = onOpenYtMusic,
             onPlaybackCommand = onPlaybackCommand,
             onSeek = onSeek,
-            isLiked = state.likedTracks.any {
-                it.trackKey == GenreTags.trackKey(tracker.artist, tracker.trackTitle)
-            },
+            isLiked =
+                GenreTags.trackKey(tracker.artist, tracker.trackTitle)?.let { it in likedKeys } ==
+                    true,
             onLikeChanged = { liked ->
                 onTrackLiked(tracker.trackTitle, tracker.artist, tracker.artworkUrl, liked)
             },
@@ -227,33 +230,38 @@ fun DailyListeningView(
             } else {
                 Column {
                     todayTracks.forEachIndexed { index, track ->
-                        if (index > 0) ProposalDividerLine()
-                        SlimTrackRow(
-                            title = track.title,
-                            artist = track.artist,
-                            duration = listeningDuration(track.durationSeconds),
-                            plays =
-                                "${track.playCount} ${if (track.playCount == 1) "play" else "plays"}",
-                            artworkUrl = track.artworkUrl,
-                            artColor = GenreClassifier.getColorForGenre(track.genre),
-                            isLiked = state.likedTracks.any {
-                                it.trackKey == GenreTags.trackKey(track.artist, track.title)
-                            },
-                            onLikeChanged = { onTrackLiked(track.title, track.artist, track.artworkUrl, it) },
-                            onClick = {
-                                selectedTrack =
-                                    com.example.ui.UniqueTrackItem(
-                                        track.title,
-                                        track.artist,
-                                        track.album,
-                                        track.genre,
-                                        track.artworkUrl,
-                                        track.durationSeconds,
-                                        track.playCount,
-                                        track.timestamp,
-                                    )
-                            },
-                        )
+                        key("${track.id}|${track.title}|${track.artist}|$index") {
+                            if (index > 0) ProposalDividerLine()
+                            SlimTrackRow(
+                                title = track.title,
+                                artist = track.artist,
+                                duration = listeningDuration(track.durationSeconds),
+                                plays =
+                                    "${track.playCount} ${if (track.playCount == 1) "play" else "plays"}",
+                                artworkUrl = track.artworkUrl,
+                                artColor = GenreClassifier.getColorForGenre(track.genre),
+                                isLiked =
+                                    GenreTags.trackKey(track.artist, track.title)?.let {
+                                        it in likedKeys
+                                    } == true,
+                                onLikeChanged = {
+                                    onTrackLiked(track.title, track.artist, track.artworkUrl, it)
+                                },
+                                onClick = {
+                                    selectedTrack =
+                                        com.example.ui.UniqueTrackItem(
+                                            track.title,
+                                            track.artist,
+                                            track.album,
+                                            track.genre,
+                                            track.artworkUrl,
+                                            track.durationSeconds,
+                                            track.playCount,
+                                            track.timestamp,
+                                        )
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -264,9 +272,24 @@ fun DailyListeningView(
             track, { selectedTrack = null },
             onEditGenre = onEditTrackGenre,
             existingGenres = state.existingGenres,
-            isLiked = state.likedTracks.any { it.trackKey == GenreTags.trackKey(track.artist, track.title) },
+            isLiked = GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } == true,
             onLikeChanged = { onTrackLiked(track.title, track.artist, track.artworkUrl, it) },
         )
+    }
+}
+
+@Composable
+private fun rememberTodayDateLabel(todayDate: String): String {
+    val locale = Locale.getDefault()
+    return remember(todayDate, locale) {
+        val date =
+            todayDate
+                .takeIf(String::isNotBlank)
+                ?.let {
+                    runCatching { SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(it) }.getOrNull()
+                }
+                ?: Date()
+        SimpleDateFormat("EEEE, d MMMM", locale).format(date)
     }
 }
 
