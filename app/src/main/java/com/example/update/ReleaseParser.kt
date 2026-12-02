@@ -3,7 +3,9 @@ package com.example.update
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 import com.squareup.moshi.Moshi
+import java.math.BigInteger
 import java.net.URI
+import java.util.Locale
 
 /** Version identity of the installed app. */
 data class InstalledVersion(val versionName: String, val versionCode: Long)
@@ -52,7 +54,11 @@ object ReleaseParser {
     private val versionedAssetPattern = Regex("^aftertaste-v(.+)-(\\d+)\\.apk$", RegexOption.IGNORE_CASE)
     private val legacyAssetPattern = Regex("^aftertaste-[vV](.+)\\.apk$", RegexOption.IGNORE_CASE)
     private val sha256DigestPattern = Regex("^sha256:[0-9a-fA-F]{64}$")
-    private val trustedDownloadHosts = setOf("github.com", "objects.githubusercontent.com")
+    private val trustedDownloadHosts = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+    )
 
     /** Returns the newest installable APK, or null when the payload is not a usable release. */
     fun parseLatestRelease(payload: String): AvailableRelease? {
@@ -82,17 +88,25 @@ object ReleaseParser {
         val left = numericComponents(a)
         val right = numericComponents(b)
         for (index in 0 until maxOf(left.size, right.size)) {
-            val leftPart = left.getOrNull(index) ?: 0L
-            val rightPart = right.getOrNull(index) ?: 0L
-            if (leftPart != rightPart) return leftPart.compareTo(rightPart)
+            val leftPart = left.getOrNull(index) ?: BigInteger.ZERO
+            val rightPart = right.getOrNull(index) ?: BigInteger.ZERO
+            val comparison = leftPart.compareTo(rightPart)
+            if (comparison != 0) return comparison
         }
         return 0
     }
 
-    private fun numericComponents(version: String): List<Long> =
-        version.takeWhile { it.isDigit() || it == '.' }
+    private fun numericComponents(version: String): List<BigInteger> {
+        val normalized = if (version.startsWith('v', ignoreCase = true)) {
+            version.substring(1)
+        } else {
+            version
+        }
+        return normalized.takeWhile { it in '0'..'9' || it == '.' }
             .split('.')
-            .mapNotNull { it.toLongOrNull() }
+            .filter { it.isNotEmpty() }
+            .map { BigInteger(it) }
+    }
 
     private fun formatReleaseNotes(markdown: String?): String? {
         val notes = markdown.orEmpty().lineSequence()
@@ -146,13 +160,14 @@ object ReleaseParser {
             assetName = assetName,
             downloadUrl = downloadUrl,
             sizeBytes = sizeBytes,
-            sha256 = asset.digest?.takeIf { sha256DigestPattern.matches(it) }?.substringAfter(':')?.lowercase(),
+            sha256 = asset.digest?.takeIf { sha256DigestPattern.matches(it) }?.substringAfter(':')?.lowercase(Locale.ROOT),
             releaseNotes = releaseNotes,
         )
     }
 
     private fun isTrustedDownloadUrl(url: String): Boolean {
         val uri = runCatching { URI(url) }.getOrNull() ?: return false
-        return uri.scheme == "https" && uri.host?.lowercase() in trustedDownloadHosts
+        return uri.scheme?.lowercase(Locale.ROOT) == "https" &&
+            uri.host?.lowercase(Locale.ROOT) in trustedDownloadHosts
     }
 }

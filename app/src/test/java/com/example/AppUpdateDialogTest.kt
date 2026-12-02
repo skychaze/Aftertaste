@@ -11,7 +11,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.AppUpdateDialogContent
 import com.example.ui.theme.BentoBackground
@@ -22,6 +25,7 @@ import com.example.update.AvailableRelease
 import com.example.update.InstalledVersion
 import com.github.takahirom.roborazzi.RobolectricDeviceQualifiers
 import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +67,31 @@ class AppUpdateDialogTest {
             state = state().copy(phase = AppUpdatePhase.READY, release = release(), progress = 1f),
             filePath = "src/test/screenshots/app-update-ready.png"
         )
+    }
+
+    @Test
+    fun longReleaseNotesRemainScrollableAndActionable() {
+        var downloadClicked = false
+        val longNotes = List(20) { "Detailed release note line $it explaining improvements." }
+            .joinToString(" • ")
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                AppUpdateDialogContent(
+                    state = state().copy(
+                        phase = AppUpdatePhase.AVAILABLE,
+                        release = release().copy(releaseNotes = longNotes)
+                    ),
+                    onCheck = {},
+                    onDownload = { downloadClicked = true },
+                    onInstall = {},
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText("Download update").performScrollTo().performClick()
+        assertTrue(downloadClicked)
     }
 
     private fun capture(state: AppUpdateState, filePath: String) {

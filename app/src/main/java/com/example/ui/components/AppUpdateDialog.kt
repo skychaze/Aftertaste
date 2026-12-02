@@ -13,8 +13,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.rounded.Upgrade
@@ -38,6 +40,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -78,12 +81,13 @@ internal data class UpdatePresentation(
 fun AppUpdateDialog(manager: AppUpdateManager, onDismiss: () -> Unit) {
     val state by manager.state.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
-        val phase = manager.state.value.phase
-        if (
-            phase == AppUpdatePhase.IDLE ||
-                phase == AppUpdatePhase.UP_TO_DATE ||
-                phase == AppUpdatePhase.ERROR
-        ) {
+        val current = manager.state.value
+        val shouldCheck =
+            current.phase == AppUpdatePhase.IDLE ||
+                current.phase == AppUpdatePhase.UP_TO_DATE ||
+                (current.phase == AppUpdatePhase.ERROR &&
+                    (current.error == AppUpdateError.CHECK || current.error == null))
+        if (shouldCheck) {
             manager.checkForUpdate()
         }
     }
@@ -118,7 +122,9 @@ fun AppUpdateDialogContent(
     val presentation = presentUpdate(state)
     val available = state.phase == AppUpdatePhase.AVAILABLE
     Column(
-        modifier = modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         Box(
@@ -197,7 +203,14 @@ fun AppUpdateDialogContent(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(10.dp))
-                Text(notes, color = ProposalSub, fontSize = 12.sp, lineHeight = 19.sp, maxLines = 5)
+                Text(
+                    notes,
+                    color = ProposalSub,
+                    fontSize = 12.sp,
+                    lineHeight = 19.sp,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             Spacer(Modifier.height(18.dp))
             Text(

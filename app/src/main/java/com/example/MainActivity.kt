@@ -2,6 +2,7 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -15,7 +16,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.dark(
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         setContent {
             MyApplicationTheme {
                 MusicTrackerScreen(
@@ -30,6 +39,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshTrackingState()
         (application as YTTrackerApplication).updateManager.onActivityResumed()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        (application as YTTrackerApplication).updateManager.onActivityStopped()
     }
 }
 
