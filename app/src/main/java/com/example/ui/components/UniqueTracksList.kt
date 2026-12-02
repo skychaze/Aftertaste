@@ -30,10 +30,11 @@ fun UniqueTracksListCard(
     onTrackLiked: ((UniqueTrackItem, Boolean) -> Unit)? = null,
 ) {
     var selectedTrack by remember { mutableStateOf<UniqueTrackItem?>(null) }
+    val likedKeys = remember(likedTracks) { likedTracks.mapTo(hashSetOf()) { it.trackKey } }
     selectedTrack?.let { track ->
         TrackDetailsDialog(
             track, { selectedTrack = null }, if (editable) onEditGenre else null, existingGenres,
-            isLiked = likedTracks.any { it.trackKey == GenreTags.trackKey(track.artist, track.title) },
+            isLiked = GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } == true,
             onLikeChanged = onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
         )
     }
@@ -52,7 +53,13 @@ fun UniqueTracksListCard(
             )
         } else {
             androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(tracks.size, key = { "${tracks[it].title}|${tracks[it].artist}" }) { index ->
+                items(
+                    count = tracks.size,
+                    key = { index ->
+                        val track = tracks[index]
+                        "${track.title}|${track.artist}|${track.genre}|$index"
+                    },
+                ) { index ->
                     val track = tracks[index]
                     if (index > 0) ProposalDividerLine()
                     SlimTrackRow(
@@ -62,7 +69,9 @@ fun UniqueTracksListCard(
                         plays = playLabel(track.playCount),
                         artworkUrl = track.artworkUrl,
                         onClick = { selectedTrack = track },
-                        isLiked = likedTracks.any { it.trackKey == GenreTags.trackKey(track.artist, track.title) },
+                        isLiked =
+                            GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } ==
+                                true,
                         onLikeChanged = onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
                     )
                 }

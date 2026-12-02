@@ -147,4 +147,37 @@ class TodayGenreEditingTest {
         openSong()
         compose.onNodeWithText("Pop").assertExists()
     }
+
+    @Test
+    fun `unclassified Other track starts blank in editor until user picks or types a genre`() {
+        val saved = mutableListOf<String>()
+        compose.setContent {
+            MyApplicationTheme {
+                Column(Modifier.fillMaxSize().background(BentoBackground).verticalScroll(rememberScrollState())) {
+                    DailyListeningView(
+                        state = AnalyticsUiState(
+                            todayTrackFeed = listOf(track.copy(genre = "Other")),
+                            existingGenres = listOf("Pop", "Rock"),
+                        ),
+                        onSetDailyGoal = {},
+                        onOpenYtMusic = {},
+                        dateLabel = "Thursday, 8 October",
+                        onEditTrackGenre = { _, edited -> saved += edited },
+                    )
+                }
+            }
+        }
+
+        openSong()
+        compose.onNodeWithText("Genre not yet classified").assertExists()
+        compose.onNodeWithText("Edit this song's genre").performClick()
+        compose.mainClock.advanceTimeBy(1_000L)
+        expandSheet()
+        compose.onNodeWithText("Save genre").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Choose an existing genre").performScrollTo().performClick()
+        compose.onNodeWithText("Rock").performClick()
+        compose.onNodeWithText("Existing genres").assertTextContains("Rock")
+        compose.onNodeWithText("Save genre").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { assertEquals(listOf("Rock"), saved) }
+    }
 }

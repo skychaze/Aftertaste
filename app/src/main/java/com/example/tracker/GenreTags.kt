@@ -38,14 +38,40 @@ internal object GenreTags {
         ))
     }
 
+    private val placeholderTitles = setOf(
+        "unknown track", "no music playing", "youtube music", "waiting for youtube music",
+        "music track", "background audio active", "background music playing",
+        "media player", "youtube music track", "syncing track info...",
+        "detecting...", "detecting track..."
+    )
+    private val placeholderArtists = setOf(
+        "", "youtube music", "waiting for youtube music", "unknown artist"
+    )
+
     fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFKC)
-        .lowercase(Locale.ROOT).trim().replace(Regex("[‐‑‒–—_]"), " ")
-        .replace(Regex("\\s+"), " ")
+        .lowercase(Locale.ROOT).replace(Regex("[-‐‑‒–—_]"), " ")
+        .replace(Regex("\\s+"), " ").trim()
+
+    fun cleanArtist(artist: String?): String = artist
+        .orEmpty()
+        .replace("• YouTube Music", "", ignoreCase = true)
+        .replace("• YouTube", "", ignoreCase = true)
+        .replace("• Spotify", "", ignoreCase = true)
+        .trim()
+
+    fun isPlaceholderArtist(artist: String?): Boolean =
+        normalize(cleanArtist(artist)) in placeholderArtists
+
+    fun isPlaceholderTitle(title: String?): Boolean {
+        val t = normalize(title.orEmpty())
+        return t.isBlank() || t in placeholderTitles
+    }
 
     fun trackKey(artist: String?, title: String?): String? {
-        val a = normalize(artist.orEmpty())
         val t = normalize(title.orEmpty())
-        if (a.isBlank() || t.isBlank() || a == "youtube music" || t == "unknown track") return null
+        if (t.isBlank() || t in placeholderTitles) return null
+        val cleaned = normalize(cleanArtist(artist))
+        val a = if (cleaned in placeholderArtists) "unknown artist" else cleaned
         return a + "\u001f" + t
     }
 
@@ -100,7 +126,9 @@ internal object GenreTags {
             if (tag.count <= 0) return@forEach
             val (language, style) = meaning(tag.name)
             val weight = tag.count.coerceAtMost(1000).toDouble()
-            if (language != null) languageTotals[language] = languageTotals.getOrDefault(language, 0.0) + weight
+            if (language != null && language != "English") {
+                languageTotals[language] = languageTotals.getOrDefault(language, 0.0) + weight
+            }
             if (style != null) styleTotals[style] = styleTotals.getOrDefault(style, 0.0) + weight
         }
         if (languageTotals.isEmpty() && styleTotals.isEmpty()) return null
@@ -110,9 +138,14 @@ internal object GenreTags {
         val language = titleLanguage(title) ?: taggedLanguage
         val style = styleTotals.maxByOrNull { it.value }?.key
         val genre = label(language, style) ?: return null
-        val winningTag = style ?: language ?: return null
         val totals = styleTotals.ifEmpty { languageTotals }
-        val share = (totals[winningTag] ?: 0.0) / totals.values.sum()
+        val totalWeight = totals.values.sum()
+        val winningWeight = when {
+            style != null -> styleTotals[style] ?: 0.0
+            language != null && languageTotals.containsKey(language) -> languageTotals[language] ?: 0.0
+            else -> totalWeight
+        }
+        val share = if (totalWeight > 0.0) (winningWeight / totalWeight).coerceIn(0.0, 1.0) else 1.0
         return ScoredGenre(genre, (sourceWeight * (0.55 + 0.45 * share)).coerceIn(0.0, 1.0))
     }
 }

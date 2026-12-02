@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -70,6 +70,7 @@ fun HistoryHeader(
     onSortSelected: (HistorySort) -> Unit,
 ) {
     var showDays by rememberSaveable { mutableStateOf(false) }
+    val daysVisible = showDays || state.selectedHistoryDate != null
     val keyboard = LocalSoftwareKeyboardController.current
     val total = state.past7Days.sumOf { it.seconds }
     Column(
@@ -124,46 +125,59 @@ fun HistoryHeader(
                     fontSize = 12.sp,
                 )
             }
-            TextButton(onClick = { showDays = !showDays }) {
-                Text(if (showDays) "Hide days" else "Browse days")
+            TextButton(
+                onClick = {
+                    if (daysVisible) {
+                        showDays = false
+                        if (state.selectedHistoryDate != null) {
+                            onDaySelected(null)
+                        }
+                    } else {
+                        showDays = true
+                    }
+                }
+            ) {
+                Text(if (daysVisible) "Hide days" else "Browse days")
             }
         }
         Column(Modifier.testTag("history_daily_chart_card")) {
-            AnimatedVisibility(showDays || state.selectedHistoryDate != null) {
+            AnimatedVisibility(daysVisible) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val max = state.past7Days.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
                     state.past7Days.forEach { day ->
-                        val selected = day.dateStr == state.selectedHistoryDate
-                        Column(
-                            Modifier.width(84.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) BentoHeroContainer else ProposalPanel)
-                                .clickable(role = Role.Button) {
-                                    onDaySelected(if (selected) null else day.dateStr)
-                                }
-                                .padding(12.dp)
-                                .testTag("history_day_${day.dateStr}")
-                                .semantics(mergeDescendants = true) {
-                                    contentDescription =
-                                        "${prettyDayTitle(day.dateStr)}, ${TimeFormatUtils.formatCompactDuration(day.seconds)}"
-                                },
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(day.dayLabel, color = BentoTextSecondary, fontSize = 12.sp)
-                            Text(
-                                day.dateStr.substring(5).replace('-', '/'),
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            ProposalProgressBar(day.seconds.toFloat() / max, height = 4.dp)
-                            Text(
-                                TimeFormatUtils.formatCompactDuration(day.seconds),
-                                fontSize = 12.sp,
-                                color = BentoTextSecondary,
-                            )
+                        key(day.dateStr) {
+                            val selected = day.dateStr == state.selectedHistoryDate
+                            Column(
+                                Modifier.width(84.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(if (selected) BentoHeroContainer else ProposalPanel)
+                                    .clickable(role = Role.Button) {
+                                        onDaySelected(if (selected) null else day.dateStr)
+                                    }
+                                    .padding(12.dp)
+                                    .testTag("history_day_${day.dateStr}")
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription =
+                                            "${prettyDayTitle(day.dateStr)}, ${TimeFormatUtils.formatCompactDuration(day.seconds)}"
+                                    },
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(day.dayLabel, color = BentoTextSecondary, fontSize = 12.sp)
+                                Text(
+                                    day.dateStr.substring(5).replace('-', '/'),
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                ProposalProgressBar(day.seconds.toFloat() / max, height = 4.dp)
+                                Text(
+                                    TimeFormatUtils.formatCompactDuration(day.seconds),
+                                    fontSize = 12.sp,
+                                    color = BentoTextSecondary,
+                                )
+                            }
                         }
                     }
                 }
@@ -208,13 +222,17 @@ fun LazyListScope.historyTrackItems(
             )
         }
     } else {
+        val likedKeys = state.likedTracks.mapTo(hashSetOf()) { it.trackKey }
         item("history_tracks_header") {
             ProposalSectionHead(
                 if (state.historyQuery.isBlank()) "Your listening" else "Search results",
                 "${state.historyTracks.size} songs",
             )
         }
-        items(state.historyTracks, key = { "${it.title}|${it.artist}|${it.genre}" }) { track ->
+        itemsIndexed(
+            items = state.historyTracks,
+            key = { index, track -> "${track.title}|${track.artist}|${track.genre}|$index" },
+        ) { _, track ->
             Column {
                 SlimTrackRow(
                     track.title,
@@ -223,7 +241,9 @@ fun LazyListScope.historyTrackItems(
                     playLabel(track.playCount),
                     artworkUrl = track.artworkUrl,
                     onClick = { onTrackSelected(track) },
-                    isLiked = state.likedTracks.any { it.trackKey == GenreTags.trackKey(track.artist, track.title) },
+                    isLiked =
+                        GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } ==
+                            true,
                     onLikeChanged = onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
                 )
                 ProposalDividerLine()

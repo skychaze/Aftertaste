@@ -1,6 +1,7 @@
 package com.example.data
 
 import androidx.room.withTransaction
+import com.example.tracker.ArtworkResolver
 import com.example.tracker.GenreTags
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -29,14 +30,17 @@ data class YearlySummary(
 
 class MusicTrackerRepository(private val dao: MusicTrackerDao, private val database: AppDatabase? = null) {
 
+    private suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        if (database != null) database.withTransaction { block() } else block()
+
     suspend fun setManualGenre(artist: String, title: String, genre: String) {
         val key = GenreTags.trackKey(artist, title) ?: return
-        val update: suspend () -> Unit = {
+        runInTransaction {
             dao.putResolvedGenre(ResolvedGenreEntity(key, genre, 1.0, "manual", System.currentTimeMillis()))
-            dao.getAllSessionsSync().filter { GenreTags.trackKey(it.artist, it.title) == key }
+            dao.getAllSessionsSync()
+                .filter { GenreTags.trackKey(it.artist, it.title) == key }
                 .forEach { dao.updateSessionGenre(it.id, genre) }
         }
-        if (database != null) database.withTransaction { update() } else update()
     }
 
     fun getExistingGenres(): Flow<List<String>> = dao.getExistingGenres()
@@ -46,9 +50,30 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
     suspend fun setTrackLiked(title: String, artist: String, artworkUrl: String?, liked: Boolean) {
         val key = GenreTags.trackKey(artist, title) ?: return
         if (liked) {
-            dao.likeTrack(LikedTrackEntity(key, title.trim(), artist.trim(), artworkUrl, System.currentTimeMillis()))
+            val cleanedArtist = GenreTags.cleanArtist(artist)
+                .takeUnless { GenreTags.isPlaceholderArtist(it) }
+                ?: "Unknown artist"
+            runInTransaction {
+                dao.likeTrack(
+                    LikedTrackEntity(
+                        trackKey = key,
+                        title = title.trim(),
+                        artist = cleanedArtist,
+                        artworkUrl = artworkUrl,
+                        likedAt = System.currentTimeMillis()
+                    )
+                )
+                if (!artworkUrl.isNullOrBlank()) {
+                    dao.updateLikedTrackArtworkIfBetter(key, artworkUrl)
+                }
+            }
         } else {
-            dao.unlikeTrack(key)
+            runInTransaction {
+                dao.unlikeTrack(key)
+                dao.getAllLikedTracksSync()
+                    .filter { it.trackKey != key && GenreTags.trackKey(it.artist, it.title) == key }
+                    .forEach { dao.unlikeTrack(it.trackKey) }
+            }
         }
     }
 
@@ -147,21 +172,27 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         day: Int,
         dayOfWeek: Int,
         additionalSeconds: Long
-    ) = dailyStatsMutex.withLock {
-        val updated = dao.addListeningSeconds(date, additionalSeconds, System.currentTimeMillis())
-        if (updated == 0) {
-            dao.insertOrUpdateDaily(
-                DailyStatEntity(
-                    date = date,
-                    year = year,
-                    month = month,
-                    day = day,
-                    dayOfWeek = dayOfWeek,
-                    totalPlayTimeSeconds = additionalSeconds,
-                    sessionCount = 0,
-                    lastUpdatedTimestamp = System.currentTimeMillis()
-                )
-            )
+    ) {
+        if (additionalSeconds <= 0L) return
+        dailyStatsMutex.withLock {
+            runInTransaction {
+                val now = System.currentTimeMillis()
+                val updated = dao.addListeningSeconds(date, additionalSeconds, now)
+                if (updated == 0) {
+                    dao.insertOrUpdateDaily(
+                        DailyStatEntity(
+                            date = date,
+                            year = year,
+                            month = month,
+                            day = day,
+                            dayOfWeek = dayOfWeek,
+                            totalPlayTimeSeconds = additionalSeconds,
+                            sessionCount = 0,
+                            lastUpdatedTimestamp = now
+                        )
+                    )
+                }
+            }
         }
     }
 
@@ -172,20 +203,23 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
     }
 
     suspend fun incrementSessionCount(date: String, year: Int, month: Int, day: Int, dayOfWeek: Int) = dailyStatsMutex.withLock {
-        val updated = dao.addSessionCount(date, System.currentTimeMillis())
-        if (updated == 0) {
-            dao.insertOrUpdateDaily(
-                DailyStatEntity(
-                    date = date,
-                    year = year,
-                    month = month,
-                    day = day,
-                    dayOfWeek = dayOfWeek,
-                    totalPlayTimeSeconds = 0L,
-                    sessionCount = 1,
-                    lastUpdatedTimestamp = System.currentTimeMillis()
+        runInTransaction {
+            val now = System.currentTimeMillis()
+            val updated = dao.addSessionCount(date, now)
+            if (updated == 0) {
+                dao.insertOrUpdateDaily(
+                    DailyStatEntity(
+                        date = date,
+                        year = year,
+                        month = month,
+                        day = day,
+                        dayOfWeek = dayOfWeek,
+                        totalPlayTimeSeconds = 0L,
+                        sessionCount = 1,
+                        lastUpdatedTimestamp = now
+                    )
                 )
-            )
+            }
         }
     }
 
@@ -235,7 +269,25 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         dailyDurations: String?,
         closeSession: Boolean = false
     ) {
-        dao.updateSession(sessionId, endTime, durationSeconds, dailyDurations, closeSession)
+        runInTransaction {
+            val existing = dao.getSessionById(sessionId)
+            val mergedDailyDurations = mergeDailyDurationsMonotonically(existing?.dailyDurations, dailyDurations)
+            dao.updateSession(sessionId, endTime, durationSeconds, mergedDailyDurations, closeSession)
+        }
+    }
+
+    private fun mergeDailyDurationsMonotonically(existingRaw: String?, incomingRaw: String?): String? {
+        if (incomingRaw == null) return existingRaw
+        if (existingRaw == null) return incomingRaw
+        val existingMap = PlaybackSessionDurations.parse(existingRaw)
+        val incomingMap = PlaybackSessionDurations.parse(incomingRaw)
+        if (incomingMap.isEmpty()) return existingRaw
+        if (existingMap.isEmpty()) return incomingRaw
+        val merged = linkedMapOf<String, Long>()
+        for (date in existingMap.keys + incomingMap.keys) {
+            merged[date] = maxOf(existingMap[date] ?: 0L, incomingMap[date] ?: 0L)
+        }
+        return PlaybackSessionDurations.encode(merged) ?: existingRaw
     }
 
     suspend fun reopenSession(sessionId: Long) {
@@ -289,36 +341,83 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
     }
 
     suspend fun cleanCorruptSessions() = cleanupMutex.withLock {
-        // Subtractive cleanup: daily_stats already holds the exact per-day splits
-        // flushed live by the engine (including post-midnight portions of spanning
-        // sessions). Recomputing totals from sessions by start date would collapse
-        // those splits back onto the start day, so deletions adjust daily_stats
-        // incrementally instead and no full resync runs here.
-        for (s in dao.getCorruptSessionsSync()) {
-            subtractSessionContribution(s)
-            dao.deleteSession(s.id)
+        dailyStatsMutex.withLock {
+            runInTransaction {
+                // Subtractive cleanup: daily_stats already holds the exact per-day splits
+                // flushed live by the engine (including post-midnight portions of spanning
+                // sessions). Recomputing totals from sessions by start date would collapse
+                // those splits back onto the start day, so deletions adjust daily_stats
+                // incrementally instead and no full resync runs here.
+                for (s in dao.getCorruptSessionsSync()) {
+                    subtractSessionContributionLocked(s)
+                    dao.deleteSession(s.id)
+                }
+                dao.cleanPlaceholderArtists()
+                normalizeLegacyKeysLocked()
+                dao.deleteEmptyDailyStats()
+            }
         }
-        dao.cleanPlaceholderArtists()
-        dao.deleteEmptyDailyStats()
     }
 
-    private val dateFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
-    private fun dateOf(millis: Long): String = dateFmt.format(Date(millis))
-
-    private suspend fun subtractSessionContribution(s: PlaybackSessionEntity) {
-        val contributions = PlaybackSessionDurations.contributionsForSession(s)
-        for ((date, seconds) in contributions) {
-            subtractListeningTime(date, seconds)
+    private suspend fun normalizeLegacyKeysLocked() {
+        for (liked in dao.getAllLikedTracksSync()) {
+            val canonicalKey = GenreTags.trackKey(liked.artist, liked.title) ?: continue
+            if (canonicalKey == liked.trackKey) continue
+            val cleanedArtist = GenreTags.cleanArtist(liked.artist)
+                .takeUnless { GenreTags.isPlaceholderArtist(it) }
+                ?: "Unknown artist"
+            dao.likeTrack(
+                liked.copy(
+                    trackKey = canonicalKey,
+                    title = liked.title.trim(),
+                    artist = cleanedArtist
+                )
+            )
+            if (!liked.artworkUrl.isNullOrBlank()) {
+                dao.updateLikedTrackArtworkIfBetter(canonicalKey, liked.artworkUrl)
+            }
+            dao.unlikeTrack(liked.trackKey)
         }
 
+        for (resolved in dao.getAllResolvedGenresSync()) {
+            val parts = resolved.trackKey.split('\u001f')
+            if (parts.size != 2) continue
+            val canonicalKey = GenreTags.trackKey(parts[0], parts[1]) ?: continue
+            if (canonicalKey == resolved.trackKey) continue
+            val existing = dao.getResolvedGenre(canonicalKey)
+            if (existing == null || (resolved.source == "manual" && existing.source != "manual")) {
+                dao.putResolvedGenre(resolved.copy(trackKey = canonicalKey))
+            }
+            dao.deleteResolvedGenre(resolved.trackKey)
+        }
+    }
+
+    private fun dateOf(millis: Long): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(millis))
+
+    private suspend fun subtractSessionContributionLocked(s: PlaybackSessionEntity) {
+        val contributions = PlaybackSessionDurations.contributionsForSession(s)
+        for ((date, seconds) in contributions) {
+            if (seconds > 0L) {
+                dao.subtractListeningSeconds(date, seconds)
+            }
+        }
+
+        val parsedDailyDates = PlaybackSessionDurations.parse(s.dailyDurations).keys
         val countedDates = buildSet {
             add(s.date)
             addAll(contributions.keys)
-            add(dateOf(s.endTime))
+            addAll(parsedDailyDates)
+            if (s.endTime > 0L) {
+                val endDate = dateOf(s.endTime)
+                val withinValidSpan = s.endTime > s.startTime && (s.endTime - s.startTime) <= 366L * 86_400_000L
+                if (contributions.containsKey(endDate) || (s.dailyDurations == null && withinValidSpan)) {
+                    add(endDate)
+                }
+            }
         }
         for (date in countedDates) {
-            decrementSessionCount(date)
+            dao.subtractSessionCount(date)
         }
     }
 
@@ -330,134 +429,157 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
     }
 
     suspend fun deleteShortSessions(activeSessionId: Long = -1L) = cleanupMutex.withLock {
-        val shorts = dao.getShortSessionsSync(activeSessionId)
-        for (s in shorts) {
-            subtractSessionContribution(s)
-            dao.deleteSession(s.id)
+        dailyStatsMutex.withLock {
+            runInTransaction {
+                val shorts = dao.getShortSessionsSync(activeSessionId)
+                for (s in shorts) {
+                    subtractSessionContributionLocked(s)
+                    dao.deleteSession(s.id)
+                }
+                dao.deleteEmptyDailyStats()
+            }
         }
-        dao.deleteEmptyDailyStats()
     }
 
-    suspend fun clearAll() = dailyStatsMutex.withLock {
-        dao.clearDailyStats()
-        dao.clearSessions()
-        dao.clearResolvedGenres()
-        dao.clearLikedTracks()
+    suspend fun clearAll() = cleanupMutex.withLock {
+        dailyStatsMutex.withLock {
+            runInTransaction {
+                dao.clearDailyStats()
+                dao.clearSessions()
+                dao.clearResolvedGenres()
+                dao.clearLikedTracks()
+            }
+            ArtworkResolver.clearMemoryCache()
+        }
     }
 
-    suspend fun seedSampleAnalyticsForYear(targetYear: Int) = dailyStatsMutex.withLock {
-        if (dao.hasDailyStatsForYear(targetYear) || dao.hasSessionsForYear(targetYear)) {
-            return@withLock
-        }
+    suspend fun seedSampleAnalyticsForYear(targetYear: Int) = cleanupMutex.withLock {
+        dailyStatsMutex.withLock {
+            runInTransaction {
+                if (dao.hasDailyStatsForYear(targetYear) || dao.hasSessionsForYear(targetYear)) {
+                    return@runInTransaction
+                }
 
-        // Generates realistic playback history for the selected year
-        val cal = Calendar.getInstance()
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                // Generates realistic playback history for the selected year
+                val cal = Calendar.getInstance()
+                val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
-        // Seed rich catalog of sample artists with genre classifications
-        data class SeedTrack(val artist: String, val title: String, val genre: String)
-        val sampleCatalog = listOf(
-            SeedTrack("Taylor Swift", "Anti-Hero", "Pop"),
-            SeedTrack("Daft Punk", "Get Lucky", "Electronic"),
-            SeedTrack("The Weeknd", "Blinding Lights", "R&B / Soul"),
-            SeedTrack("Kendrick Lamar", "HUMBLE.", "Hip-Hop / Rap"),
-            SeedTrack("Billie Eilish", "Birds of a Feather", "Pop"),
-            SeedTrack("Coldplay", "Viva La Vida", "Rock"),
-            SeedTrack("Dua Lipa", "Levitating", "Pop"),
-            SeedTrack("Travis Scott", "SICKO MODE", "Hip-Hop / Rap"),
-            SeedTrack("Calvin Harris", "Summer", "Electronic"),
-            SeedTrack("Lofi Girl", "Cozy Coffee Morning", "Lo-Fi / Chill"),
-            SeedTrack("SZA", "Kill Bill", "R&B / Soul"),
-            SeedTrack("Arctic Monkeys", "Do I Wanna Know?", "Rock"),
-            SeedTrack("Hans Zimmer", "Time", "Classical / Instrumental"),
-            SeedTrack("Hozier", "Too Sweet", "Indie / Folk"),
-            SeedTrack("Drake", "God's Plan", "Hip-Hop / Rap"),
-            SeedTrack("Avicii", "Levels", "Electronic"),
-            SeedTrack("Post Malone", "Circles", "Hip-Hop / Rap"),
-            SeedTrack("Ludovico Einaudi", "Nuvole Bianche", "Classical / Instrumental")
-        )
-
-        val currentYear = cal.get(Calendar.YEAR)
-        val currentMonth = cal.get(Calendar.MONTH) + 1
-        val currentDay = cal.get(Calendar.DAY_OF_MONTH)
-        val lastMonth = if (targetYear == currentYear) currentMonth else 12
-
-        for (m in 1..lastMonth) {
-            val daysInMonth = if (targetYear == currentYear && m == currentMonth) {
-                currentDay
-            } else {
-                cal.set(targetYear, m - 1, 1)
-                cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-            }
-            val activeDaysCount = when {
-                targetYear == currentYear && m == currentMonth -> (daysInMonth * 0.75).toInt().coerceAtLeast(1)
-                else -> 18 + (m % 5)
-            }
-
-            val step = (daysInMonth / activeDaysCount).coerceAtLeast(1)
-            for (d in 1..daysInMonth step step) {
-                cal.set(targetYear, m - 1, d)
-                val dateStr = sdf.format(cal.time)
-                val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
-                val minutes = 35 + ((d * 17 + m * 23) % 125)
-                val seconds = minutes * 60L
-                val sessionCount = 2
-
-                dao.insertOrUpdateDaily(
-                    DailyStatEntity(
-                        date = dateStr,
-                        year = targetYear,
-                        month = m,
-                        day = d,
-                        dayOfWeek = dayOfWeek,
-                        totalPlayTimeSeconds = seconds,
-                        sessionCount = sessionCount,
-                        lastUpdatedTimestamp = cal.timeInMillis
-                    )
+                // Seed rich catalog of sample artists with genre classifications
+                data class SeedTrack(val artist: String, val title: String, val genre: String)
+                val sampleCatalog = listOf(
+                    SeedTrack("Taylor Swift", "Anti-Hero", "Pop"),
+                    SeedTrack("Daft Punk", "Get Lucky", "Electronic"),
+                    SeedTrack("The Weeknd", "Blinding Lights", "R&B / Soul"),
+                    SeedTrack("Kendrick Lamar", "HUMBLE.", "Hip-Hop / Rap"),
+                    SeedTrack("Billie Eilish", "Birds of a Feather", "Pop"),
+                    SeedTrack("Coldplay", "Viva La Vida", "Rock"),
+                    SeedTrack("Dua Lipa", "Levitating", "Pop"),
+                    SeedTrack("Travis Scott", "SICKO MODE", "Hip-Hop / Rap"),
+                    SeedTrack("Calvin Harris", "Summer", "Electronic"),
+                    SeedTrack("Lofi Girl", "Cozy Coffee Morning", "Lo-Fi / Chill"),
+                    SeedTrack("SZA", "Kill Bill", "R&B / Soul"),
+                    SeedTrack("Arctic Monkeys", "Do I Wanna Know?", "Rock"),
+                    SeedTrack("Hans Zimmer", "Time", "Classical / Instrumental"),
+                    SeedTrack("Hozier", "Too Sweet", "Indie / Folk"),
+                    SeedTrack("Drake", "God's Plan", "Hip-Hop / Rap"),
+                    SeedTrack("Avicii", "Levels", "Electronic"),
+                    SeedTrack("Post Malone", "Circles", "Hip-Hop / Rap"),
+                    SeedTrack("Ludovico Einaudi", "Nuvole Bianche", "Classical / Instrumental")
                 )
 
-                // Add 1-2 realistic playback sessions per active day for genre & session logs
-                val trackIndex1 = (d * 3 + m * 7) % sampleCatalog.size
-                val track1 = sampleCatalog[trackIndex1]
-                val dur1 = (seconds * 0.6).toLong()
+                val currentYear = cal.get(Calendar.YEAR)
+                val currentMonth = cal.get(Calendar.MONTH) + 1
+                val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+                val lastMonth = if (targetYear == currentYear) currentMonth else 12
 
-                dao.insertSession(
-                    PlaybackSessionEntity(
-                        date = dateStr,
-                        year = targetYear,
-                        month = m,
-                        startTime = cal.timeInMillis - (minutes * 60 * 1000L),
-                        endTime = cal.timeInMillis - (minutes * 30 * 1000L),
-                        durationSeconds = dur1,
-                        title = track1.title,
-                        artist = track1.artist,
-                        album = "YouTube Music",
-                        genre = track1.genre,
-                        sourcePackage = "com.google.android.apps.youtube.music",
-                        isOpen = false
-                    )
-                )
+                // Normalize time of day to midday so subtracting session durations
+                // never crosses midnight onto the previous calendar day.
+                cal.set(Calendar.HOUR_OF_DAY, 12)
+                cal.set(Calendar.MINUTE, 0)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
 
-                if (seconds > 1800) {
-                    val trackIndex2 = (trackIndex1 + 5) % sampleCatalog.size
-                    val track2 = sampleCatalog[trackIndex2]
-                    val dur2 = seconds - dur1
-                    dao.insertSession(
-                        PlaybackSessionEntity(
-                            date = dateStr,
-                            year = targetYear,
-                            month = m,
-                            startTime = cal.timeInMillis - (dur2 * 1000L),
-                            endTime = cal.timeInMillis,
-                            durationSeconds = dur2,
-                            title = track2.title,
-                            artist = track2.artist,
-                            album = "Top Charts",
-                            genre = track2.genre,
-                            sourcePackage = "com.google.android.apps.youtube.music",
-                            isOpen = false
+                for (m in 1..lastMonth) {
+                    val daysInMonth = if (targetYear == currentYear && m == currentMonth) {
+                        currentDay
+                    } else {
+                        cal.set(targetYear, m - 1, 1)
+                        cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                    }
+                    val activeDaysCount = when {
+                        targetYear == currentYear && m == currentMonth -> (daysInMonth * 0.75).toInt().coerceAtLeast(1)
+                        else -> 18 + (m % 5)
+                    }
+
+                    val step = (daysInMonth / activeDaysCount).coerceAtLeast(1)
+                    for (d in 1..daysInMonth step step) {
+                        cal.set(targetYear, m - 1, d)
+                        val dateStr = sdf.format(cal.time)
+                        val dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
+                        val minutes = 35 + ((d * 17 + m * 23) % 125)
+                        val seconds = minutes * 60L
+                        val hasSecondSession = seconds > 1800
+                        val sessionCount = if (hasSecondSession) 2 else 1
+
+                        dao.insertOrUpdateDaily(
+                            DailyStatEntity(
+                                date = dateStr,
+                                year = targetYear,
+                                month = m,
+                                day = d,
+                                dayOfWeek = dayOfWeek,
+                                totalPlayTimeSeconds = seconds,
+                                sessionCount = sessionCount,
+                                lastUpdatedTimestamp = cal.timeInMillis
+                            )
                         )
-                    )
+
+                        // Add 1-2 realistic playback sessions per active day for genre & session logs
+                        val trackIndex1 = (d * 3 + m * 7) % sampleCatalog.size
+                        val track1 = sampleCatalog[trackIndex1]
+                        val dur1 = if (hasSecondSession) (seconds * 0.6).toLong() else seconds
+                        val dur2 = seconds - dur1
+                        val track1End = cal.timeInMillis - (dur2 * 1000L)
+                        val track1Start = track1End - (dur1 * 1000L)
+
+                        dao.insertSession(
+                            PlaybackSessionEntity(
+                                date = dateStr,
+                                year = targetYear,
+                                month = m,
+                                startTime = track1Start,
+                                endTime = track1End,
+                                durationSeconds = dur1,
+                                title = track1.title,
+                                artist = track1.artist,
+                                album = "YouTube Music",
+                                genre = track1.genre,
+                                sourcePackage = "com.google.android.apps.youtube.music",
+                                isOpen = false
+                            )
+                        )
+
+                        if (hasSecondSession) {
+                            val trackIndex2 = (trackIndex1 + 5) % sampleCatalog.size
+                            val track2 = sampleCatalog[trackIndex2]
+                            dao.insertSession(
+                                PlaybackSessionEntity(
+                                    date = dateStr,
+                                    year = targetYear,
+                                    month = m,
+                                    startTime = cal.timeInMillis - (dur2 * 1000L),
+                                    endTime = cal.timeInMillis,
+                                    durationSeconds = dur2,
+                                    title = track2.title,
+                                    artist = track2.artist,
+                                    album = "Top Charts",
+                                    genre = track2.genre,
+                                    sourcePackage = "com.google.android.apps.youtube.music",
+                                    isOpen = false
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }

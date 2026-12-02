@@ -29,11 +29,14 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import kotlin.math.abs
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.ui.unit.DpSize
@@ -63,6 +66,7 @@ import com.example.ui.theme.ProposalLive
 import com.example.ui.theme.ProposalPlayingContainer
 import java.util.Locale
 import kotlin.math.roundToLong
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,14 +80,52 @@ fun NowPlayingCard(
     onSeek: (Long) -> Unit = {},
 ) {
     val hasTrack = !state.isPlaceholderTrack()
-    var seekFraction by remember(state.artist, state.trackTitle, state.sourcePackage, state.trackDurationMs, state.playbackControls.canSeek) {
+    val cleanArtistKey = GenreTags.cleanArtist(state.artist)
+    var seekFraction by remember(state.trackTitle, cleanArtistKey, state.sourcePackage) {
         mutableStateOf<Float?>(null)
+    }
+    var pendingSeekFraction by remember(state.trackTitle, cleanArtistKey, state.sourcePackage) {
+        mutableStateOf<Float?>(null)
+    }
+    var pendingSeekBasePositionMs by remember(state.trackTitle, cleanArtistKey, state.sourcePackage) {
+        mutableStateOf<Long?>(null)
+    }
+    var pendingSeekToken by remember(state.trackTitle, cleanArtistKey, state.sourcePackage) {
+        mutableIntStateOf(0)
+    }
+    LaunchedEffect(state.playbackControls.canSeek) {
+        if (!state.playbackControls.canSeek) {
+            seekFraction = null
+            pendingSeekFraction = null
+            pendingSeekBasePositionMs = null
+        }
+    }
+    LaunchedEffect(pendingSeekFraction, state.trackPositionMs) {
+        val pending = pendingSeekFraction
+        val basePosition = pendingSeekBasePositionMs
+        if (pending != null && basePosition != null && state.trackPositionMs != basePosition) {
+            val targetMs = (pending.toDouble() * state.trackDurationMs).roundToLong()
+            val reachedTarget = abs(state.trackPositionMs - targetMs) <= 2_500L
+            val jumpedFromBase = abs(state.trackPositionMs - basePosition) > 2_500L
+            if (reachedTarget || jumpedFromBase) {
+                pendingSeekFraction = null
+                pendingSeekBasePositionMs = null
+            }
+        }
+    }
+    LaunchedEffect(pendingSeekToken) {
+        if (pendingSeekToken > 0 && pendingSeekFraction != null) {
+            delay(1_500L)
+            pendingSeekFraction = null
+            pendingSeekBasePositionMs = null
+        }
     }
     val seekInteractionSource = remember { MutableInteractionSource() }
     val seekColors = SliderDefaults.colors(thumbColor = BentoPrimary, activeTrackColor = BentoPrimary)
-    val displayPositionMs = seekFraction?.let { (it.toDouble() * state.trackDurationMs).roundToLong() }
+    val activeFraction = seekFraction ?: pendingSeekFraction
+    val displayPositionMs = activeFraction?.let { (it.toDouble() * state.trackDurationMs).roundToLong() }
         ?: state.trackPositionMs.coerceIn(0L, state.trackDurationMs.coerceAtLeast(0L))
-    val progress = seekFraction ?: (state.trackPositionMs.toFloat() / state.trackDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    val progress = activeFraction ?: (state.trackPositionMs.toFloat() / state.trackDurationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
     Column(
         modifier
             .fillMaxWidth()
@@ -163,12 +205,21 @@ fun NowPlayingCard(
         if (hasTrack) {
             if (state.trackDurationMs > 0L) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    key(state.artist, state.trackTitle, state.sourcePackage) {
+                    key(state.trackTitle, cleanArtistKey, state.sourcePackage) {
                         Slider(
                             value = progress,
-                            onValueChange = { seekFraction = it },
+                            onValueChange = {
+                                pendingSeekFraction = null
+                                pendingSeekBasePositionMs = null
+                                seekFraction = it
+                            },
                             onValueChangeFinished = {
-                                seekFraction?.let { onSeek((it.toDouble() * state.trackDurationMs).roundToLong()) }
+                                seekFraction?.let { fraction ->
+                                    pendingSeekFraction = fraction
+                                    pendingSeekBasePositionMs = state.trackPositionMs
+                                    pendingSeekToken += 1
+                                    onSeek((fraction.toDouble() * state.trackDurationMs).roundToLong())
+                                }
                                 seekFraction = null
                             },
                             enabled = state.playbackControls.canSeek,
@@ -419,10 +470,8 @@ fun MiniPlaybackBar(
     }
 }
 
-private fun TrackerUiState.isPlaceholderTrack(): Boolean =
-    trackTitle.isBlank() ||
-        trackTitle.equals("No music playing", ignoreCase = true) ||
-        trackTitle.equals("Unknown Track", ignoreCase = true)
+internal fun TrackerUiState.isPlaceholderTrack(): Boolean =
+    GenreTags.isPlaceholderTitle(trackTitle)
 
 /**
  * Slim single-row banner: icon, two lines of text, and an Enable action. Stays compact so the

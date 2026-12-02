@@ -2,12 +2,14 @@ package com.example.tracker
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.support.v4.media.session.MediaControllerCompat
 import android.support.v4.media.session.MediaSessionCompat
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
@@ -81,7 +83,11 @@ class MusicTrackerEngine private constructor(
     )
     val uiState: StateFlow<TrackerUiState> = _uiState.asStateFlow()
 
+    internal var elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
+
     private var tickerJob: Job? = null
+    private var lastTickElapsedRealtimeMs: Long = -1L
+    private var accumulatedSubSecondMs: Long = 0L
     @Volatile
     private var currentDbSessionId: Long? = null
     private data class SessionTrack(val title: String, val artist: String, val sourcePackage: String)
@@ -92,16 +98,35 @@ class MusicTrackerEngine private constructor(
     private val shortSessionDiscardToken = AtomicLong(0L)
     private val pendingSecondsForDb = AtomicLong(0L)
     private var activeController: MediaController? = null
+    private var activeControllerCallback: MediaController.Callback? = null
     private var repeatController: MediaControllerCompat? = null
-    private val repeatCallback = object : MediaControllerCompat.Callback() {
-        override fun onSessionReady() {
-            _uiState.update { it.copy(repeatMode = readRepeatMode(activeController?.playbackState)) }
-        }
+    private var repeatControllerCallback: MediaControllerCompat.Callback? = null
+    private val packageResourcesCache = java.util.concurrent.ConcurrentHashMap<String, Resources>()
 
-        override fun onRepeatModeChanged(repeatMode: Int) {
-            _uiState.update { it.copy(repeatMode = readRepeatMode(activeController?.playbackState)) }
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post { block() }
         }
     }
+
+    private fun createRepeatCallback(boundToken: MediaSession.Token): MediaControllerCompat.Callback =
+        object : MediaControllerCompat.Callback() {
+            override fun onSessionReady() {
+                runOnMain {
+                    if (activeController?.sessionToken != boundToken) return@runOnMain
+                    _uiState.update { it.copy(repeatMode = readRepeatMode(activeController?.playbackState)) }
+                }
+            }
+
+            override fun onRepeatModeChanged(repeatMode: Int) {
+                runOnMain {
+                    if (activeController?.sessionToken != boundToken) return@runOnMain
+                    _uiState.update { it.copy(repeatMode = readRepeatMode(activeController?.playbackState)) }
+                }
+            }
+        }
 
     private fun readRepeatMode(state: PlaybackState?): RepeatMode {
         val action = state?.customActions?.firstOrNull {
@@ -110,7 +135,13 @@ class MusicTrackerEngine private constructor(
         val packageName = activeController?.packageName
         if (action != null && packageName != null) {
             val iconName = runCatching {
-                context.packageManager.getResourcesForApplication(packageName).getResourceEntryName(action.icon)
+                val resources = packageResourcesCache[packageName]
+                    ?: context.packageManager.getResourcesForApplication(packageName).also {
+                        packageResourcesCache[packageName] = it
+                    }
+                resources.getResourceEntryName(action.icon)
+            }.onFailure {
+                packageResourcesCache.remove(packageName)
             }.getOrNull()
             RepeatMode.fromYouTubeMusicIcon(iconName)?.let { return it }
         }
@@ -118,9 +149,26 @@ class MusicTrackerEngine private constructor(
     }
 
     private fun disconnectRepeatController() {
-        repeatController?.unregisterCallback(repeatCallback)
+        val oldRepeatController = repeatController
+        val oldRepeatCallback = repeatControllerCallback
         repeatController = null
+        repeatControllerCallback = null
+        if (oldRepeatController != null && oldRepeatCallback != null) {
+            runCatching { oldRepeatController.unregisterCallback(oldRepeatCallback) }
+        }
         _uiState.update { it.copy(repeatMode = RepeatMode.OFF) }
+    }
+
+    private fun clearActiveController() {
+        val oldController = activeController
+        val oldCallback = activeControllerCallback
+        activeController = null
+        activeControllerCallback = null
+        if (oldController != null && oldCallback != null) {
+            runCatching { oldController.unregisterCallback(oldCallback) }
+        }
+        disconnectRepeatController()
+        _uiState.update { it.copy(playbackControls = PlaybackControls()) }
     }
 
     // Date the in-memory "today" counters and DB writes are anchored to;
@@ -153,7 +201,7 @@ class MusicTrackerEngine private constructor(
 
     // Track loop detection state
     private var maxObservedPositionMs: Long = 0L
-    private var lastLoopDetectionTimestamp: Long = 0L
+    private var lastLoopDetectionTimestamp: Long = -1L
 
     // Plays recorded for the current session; loops absorbed into the session
     // increment this and the session row's playCount
@@ -179,8 +227,6 @@ class MusicTrackerEngine private constructor(
         val countedDates: Set<String>
     )
 
-    @Volatile
-    private var pendingShortSessionDiscard: PendingShortSessionDiscard? = null
     private val pendingShortSessionDiscards = java.util.concurrent.ConcurrentHashMap<Long, PendingShortSessionDiscard>()
 
     private fun <T> enqueueDbWrite(block: suspend () -> T): Deferred<T> {
@@ -203,25 +249,29 @@ class MusicTrackerEngine private constructor(
         }
     }
 
-    private val controllerCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) {
-            mainHandler.post {
-                handlePlaybackState(state, activeController)
+    private fun createControllerCallback(boundController: MediaController): MediaController.Callback {
+        val boundToken = boundController.sessionToken
+        return object : MediaController.Callback() {
+            override fun onPlaybackStateChanged(state: PlaybackState?) {
+                runOnMain {
+                    if (activeController?.sessionToken != boundToken) return@runOnMain
+                    handlePlaybackState(state, boundController)
+                }
             }
-        }
 
-        override fun onMetadataChanged(metadata: MediaMetadata?) {
-            mainHandler.post {
-                handleMetadata(metadata, activeController)
+            override fun onMetadataChanged(metadata: MediaMetadata?) {
+                runOnMain {
+                    if (activeController?.sessionToken != boundToken) return@runOnMain
+                    handleMetadata(metadata, boundController)
+                }
             }
-        }
 
-        override fun onSessionDestroyed() {
-            mainHandler.post {
-                disconnectRepeatController()
-                activeController = null
-                _uiState.update { it.copy(playbackControls = PlaybackControls()) }
-                onPlaybackPausedOrStopped()
+            override fun onSessionDestroyed() {
+                runOnMain {
+                    if (activeController?.sessionToken != boundToken) return@runOnMain
+                    clearActiveController()
+                    onPlaybackPausedOrStopped()
+                }
             }
         }
     }
@@ -243,7 +293,7 @@ class MusicTrackerEngine private constructor(
             runCatching {
                 enqueueDbWrite {
                     repository.cleanCorruptSessions()
-                    repository.deleteShortSessions()
+                    repository.deleteShortSessions(currentDbSessionId ?: -1L)
                 }.await()
             }.onFailure { Log.e(TAG, "Deferred cleanup failed", it) }
         }
@@ -315,7 +365,10 @@ class MusicTrackerEngine private constructor(
      * new day. Called from the ticker (playing across midnight) and from
      * scanActiveMediaSessions() (app reopened while paused after midnight).
      */
-    private fun checkDayRollover() {
+    private fun checkDayRollover(reconcileFirst: Boolean = true) {
+        if (reconcileFirst) {
+            reconcileActiveElapsedTime()
+        }
         val now = currentDayKey()
         if (now.date == todayDay.date) return
         // Drain unflushed seconds onto the day they were listened on, then
@@ -387,7 +440,6 @@ class MusicTrackerEngine private constructor(
         stableTrackDurationMs = 0L
         resetLoopTracking()
         pendingShortSessionDiscards.clear()
-        pendingShortSessionDiscard = null
         pendingSecondsForDb.set(0L)
         currentSessionSecondsByDate.clear()
         countedDatesForCurrentSession.clear()
@@ -417,6 +469,9 @@ class MusicTrackerEngine private constructor(
 
         checkPermission()
         checkDayRollover()
+        if (pendingSecondsForDb.get() >= 5) {
+            flushPendingSecondsToDb()
+        }
 
         try {
             val mediaSessionManager =
@@ -441,9 +496,10 @@ class MusicTrackerEngine private constructor(
                             if (YouTubeHelper.isYouTubeVideoPackage(pkg)) continue
                             if (YouTubeHelper.isYouTubeMusic(pkg) ||
                                 (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(pkg))) {
-                                notifService.extractAndNotifyMedia(sbn)
-                                foundMediaNotif = true
-                                break
+                                if (notifService.extractAndNotifyMedia(sbn)) {
+                                    foundMediaNotif = true
+                                    break
+                                }
                             }
                         }
                     }
@@ -471,8 +527,22 @@ class MusicTrackerEngine private constructor(
     }
 
     fun onSessionsChangedFromService(controllers: List<MediaController>?) {
-        mainHandler.post {
+        runOnMain {
             evaluateControllers(controllers ?: emptyList())
+        }
+    }
+
+    fun onSingleControllerFromNotification(controller: MediaController) {
+        runOnMain {
+            evaluateSingleNotificationController(controller)
+        }
+    }
+
+    fun onNotificationListenerDisconnected() {
+        runOnMain {
+            clearActiveController()
+            onPlaybackPausedOrStopped()
+            checkPermission()
         }
     }
 
@@ -496,19 +566,64 @@ class MusicTrackerEngine private constructor(
                 return@post
             }
             if (bitmap != null) {
-                scope.launch(Dispatchers.IO) {
-                    val cachedArtUrl = ArtworkResolver.saveBitmapToCache(context, artist, title, bitmap)
-                    mainHandler.post {
-                        val stillPlaying = (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
-                            ?.isMusicActive == true
-                        if (stillPlaying) {
-                            onTrackDiscovered(title, artist, album, pkg, isYtMusic, directArtUrl = cachedArtUrl)
+                val cleanedArtist = cleanArtistName(artist)
+                if (isPlaceholderTitle(title) || isPlaceholderArtist(cleanedArtist)) {
+                    onTrackDiscovered(title, artist, album, pkg, isYtMusic)
+                    return@post
+                }
+                val existingCached = ArtworkResolver.getCachedArtwork(context, cleanedArtist, title)
+                if (existingCached != null) {
+                    onTrackDiscovered(title, artist, album, pkg, isYtMusic, directArtUrl = existingCached)
+                } else {
+                    scope.launch(Dispatchers.IO) {
+                        val cachedArtUrl = ArtworkResolver.getCachedArtwork(context, cleanedArtist, title)
+                            ?: ArtworkResolver.saveBitmapToCache(context, cleanedArtist, title, bitmap)
+                        mainHandler.post {
+                            val stillPlaying = (context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+                                ?.isMusicActive == true
+                            if (stillPlaying) {
+                                onTrackDiscovered(title, artist, album, pkg, isYtMusic, directArtUrl = cachedArtUrl)
+                            }
                         }
                     }
                 }
             } else {
                 onTrackDiscovered(title, artist, album, pkg, isYtMusic)
             }
+        }
+    }
+
+    private fun isConnectingOrBufferingState(state: Int?): Boolean =
+        state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING
+
+    private fun evaluateSingleNotificationController(controller: MediaController) {
+        val pkg = controller.packageName
+        if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return
+        val isYt = YouTubeHelper.isYouTubeMusic(pkg)
+        val eligible = isYt || (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(pkg))
+        if (!eligible) return
+
+        val current = activeController
+        if (current == null || current.sessionToken == controller.sessionToken) {
+            switchActiveController(controller)
+            return
+        }
+
+        val currentState = current.playbackState?.state
+        val newState = controller.playbackState?.state
+        val currentIsPlaying = currentState == PlaybackState.STATE_PLAYING
+        val newIsPlaying = newState == PlaybackState.STATE_PLAYING
+        val currentIsYt = YouTubeHelper.isYouTubeMusic(current.packageName)
+        val currentIsBuffering = isConnectingOrBufferingState(currentState)
+        val newIsBuffering = isConnectingOrBufferingState(newState)
+
+        val shouldSwitch = when {
+            newIsPlaying && (!currentIsPlaying || (isYt && !currentIsYt)) -> true
+            !currentIsPlaying && newIsBuffering && (!currentIsBuffering || (isYt && !currentIsYt)) -> true
+            else -> false
+        }
+        if (shouldSwitch) {
+            switchActiveController(controller)
         }
     }
 
@@ -524,23 +639,33 @@ class MusicTrackerEngine private constructor(
                 (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(ctrl.packageName))
         }
         val targetController = eligibleControllers.firstOrNull { ctrl ->
-            val isPlaying = ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
-            YouTubeHelper.isYouTubeMusic(ctrl.packageName) && isPlaying
+            YouTubeHelper.isYouTubeMusic(ctrl.packageName) &&
+                ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
         } ?: eligibleControllers.firstOrNull { ctrl ->
-            !_uiState.value.filterOnlyYouTubeMusic &&
-                    YouTubeHelper.isLikelyMusicPackage(ctrl.packageName) &&
-                    ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
+            ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
+        } ?: eligibleControllers.firstOrNull { ctrl ->
+            ctrl.sessionToken == activeController?.sessionToken &&
+                isConnectingOrBufferingState(ctrl.playbackState?.state)
+        } ?: eligibleControllers.firstOrNull { ctrl ->
+            YouTubeHelper.isYouTubeMusic(ctrl.packageName) &&
+                isConnectingOrBufferingState(ctrl.playbackState?.state)
+        } ?: eligibleControllers.firstOrNull { ctrl ->
+            isConnectingOrBufferingState(ctrl.playbackState?.state)
         } ?: eligibleControllers.firstOrNull { it.sessionToken == activeController?.sessionToken }
-            ?: eligibleControllers.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PAUSED }
+            ?: eligibleControllers.firstOrNull { ctrl ->
+                YouTubeHelper.isYouTubeMusic(ctrl.packageName) &&
+                    ctrl.playbackState?.state == PlaybackState.STATE_PAUSED
+            } ?: eligibleControllers.firstOrNull { ctrl ->
+                ctrl.playbackState?.state == PlaybackState.STATE_PAUSED
+            } ?: eligibleControllers.firstOrNull { ctrl ->
+                YouTubeHelper.isYouTubeMusic(ctrl.packageName)
+            } ?: eligibleControllers.firstOrNull()
 
         if (targetController != null) {
             switchActiveController(targetController)
         } else {
             if (eligibleControllers.none { it.sessionToken == activeController?.sessionToken }) {
-                activeController?.let { runCatching { it.unregisterCallback(controllerCallback) } }
-                disconnectRepeatController()
-                activeController = null
-                _uiState.update { it.copy(playbackControls = PlaybackControls()) }
+                clearActiveController()
             }
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             val currentIsPlaying = activeController?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -554,19 +679,36 @@ class MusicTrackerEngine private constructor(
 
     private fun switchActiveController(newController: MediaController) {
         if (activeController?.sessionToken != newController.sessionToken) {
-            try {
-                activeController?.unregisterCallback(controllerCallback)
-            } catch (e: Exception) {
-                // Ignore unregister errors
+            val oldController = activeController
+            val oldCallback = activeControllerCallback
+            if (oldController != null && oldCallback != null) {
+                runCatching { oldController.unregisterCallback(oldCallback) }
             }
             disconnectRepeatController()
+
+            val newCallback = createControllerCallback(newController)
             activeController = newController
-            repeatController = MediaControllerCompat(context, MediaSessionCompat.Token.fromToken(newController.sessionToken))
-            repeatController?.registerCallback(repeatCallback, mainHandler)
+            activeControllerCallback = newCallback
+
+            runCatching {
+                val compat = MediaControllerCompat(
+                    context,
+                    MediaSessionCompat.Token.fromToken(newController.sessionToken)
+                )
+                val compatCallback = createRepeatCallback(newController.sessionToken)
+                compat.registerCallback(compatCallback, mainHandler)
+                repeatController = compat
+                repeatControllerCallback = compatCallback
+            }.onFailure { e ->
+                Log.w(TAG, "Unable to attach repeat controller: ${e.message}")
+                repeatController = null
+                repeatControllerCallback = null
+            }
+
             _uiState.update { it.copy(repeatMode = readRepeatMode(activeController?.playbackState)) }
-            try {
-                newController.registerCallback(controllerCallback, mainHandler)
-            } catch (e: Exception) {
+            runCatching {
+                newController.registerCallback(newCallback, mainHandler)
+            }.onFailure { e ->
                 Log.e(TAG, "Media session operation failed", e)
             }
         }
@@ -611,11 +753,16 @@ class MusicTrackerEngine private constructor(
             val title = if (!rawTitle.isNullOrBlank()) rawTitle else (if (isYt) "YouTube Music" else "Music Track")
             val artist = if (!rawArtist.isNullOrBlank()) rawArtist else (if (isYt) "YouTube Music" else "Unknown Artist")
 
+            if (_uiState.value.isActivelyPlaying) {
+                reconcileActiveElapsedTime()
+            }
+
             // Check if active track has repeated / looped
             val pos = getEstimatedPlaybackPositionMs()
             if (_uiState.value.isActivelyPlaying && pkg == _uiState.value.sourcePackage &&
                 isSameTrack(title, artist, _uiState.value.trackTitle, _uiState.value.artist)) {
                 if (checkAndHandleTrackLoop(pos, state, "handlePlaybackState")) {
+                    updatePlaybackProgress(pos)
                     return
                 }
             }
@@ -624,6 +771,7 @@ class MusicTrackerEngine private constructor(
 
             onTrackDiscovered(title, artist, rawAlbum, pkg, isYt, directArtUrl = cachedArtUrl)
         } else if (state?.state == PlaybackState.STATE_BUFFERING || state?.state == PlaybackState.STATE_CONNECTING) {
+            reconcileActiveElapsedTime()
             stopTicker()
             flushPendingSecondsToDb()
             _uiState.update { it.copy(isActivelyPlaying = false) }
@@ -719,7 +867,8 @@ class MusicTrackerEngine private constructor(
                 }.orEmpty()
             }
 
-            if (!_uiState.value.isActivelyPlaying) {
+            val controllerIsPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
+            if (!_uiState.value.isActivelyPlaying && !controllerIsPlaying) {
                 if (isPlaceholderTitle(title)) return
                 val cleanArtist = cleanArtistName(artist)
                 val owner = sessionTrack
@@ -734,18 +883,24 @@ class MusicTrackerEngine private constructor(
                 if (!changed && owner != null && !isPlaceholderArtist(cleanArtist) && isPlaceholderArtist(owner.artist)) {
                     updateCurrentSessionDetails(title, cleanArtist, rawAlbum, pkg, isYt, artwork)
                 }
+                val cacheArtist = cleanArtist.ifBlank { artist }
                 _uiState.update {
                     it.copy(trackTitle = title, artist = cleanArtist.ifBlank { if (changed) "" else it.artist }, album = rawAlbum,
                         sourcePackage = pkg, isYouTubeMusicSource = isYt,
-                        artworkUrl = artwork ?: ArtworkResolver.getCachedArtwork(context, artist, title),
+                        artworkUrl = artwork ?: ArtworkResolver.getCachedArtwork(context, cacheArtist, title),
                         currentGenre = if (changed) GenreClassifier.classify(cleanArtist, title, rawAlbum) else it.currentGenre)
                 }
                 updatePlaybackProgress(if (changed) 0L else getEstimatedPlaybackPositionMs())
                 return
             }
+            if (isPlaceholderTitle(title)) return
+            if (_uiState.value.isActivelyPlaying) {
+                reconcileActiveElapsedTime()
+            }
             val pos = getEstimatedPlaybackPositionMs()
-            if (isSameTrack(title, artist, _uiState.value.trackTitle, _uiState.value.artist)) {
+            if (_uiState.value.isActivelyPlaying && isSameTrack(title, artist, _uiState.value.trackTitle, _uiState.value.artist)) {
                 if (checkAndHandleTrackLoop(pos, controller?.playbackState, "handleMetadata")) {
+                    updatePlaybackProgress(pos)
                     return
                 }
             }
@@ -758,17 +913,28 @@ class MusicTrackerEngine private constructor(
     }
 
     private fun extractArtworkUrl(metadata: MediaMetadata?, artist: String, title: String): String? {
-        val artUri = metadata?.getString(MediaMetadata.METADATA_KEY_ART_URI)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
-            ?: metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
+        if (metadata == null || isPlaceholderTitle(title)) return null
+        val artUri = metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?: metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)
 
-        val artBitmap = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-            ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        val cleanedArtist = cleanArtistName(artist)
+        if (isPlaceholderArtist(cleanedArtist)) {
+            return artUri
+        }
+        val existingCached = ArtworkResolver.getCachedArtwork(context, cleanedArtist, title)
+        if (existingCached != null) {
+            return existingCached
+        }
+
+        val artBitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+            ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
         if (artBitmap != null) {
             scope.launch(Dispatchers.IO) {
-                val cachedPath = ArtworkResolver.saveBitmapToCache(context, artist, title, artBitmap)
+                val cachedPath = ArtworkResolver.getCachedArtwork(context, cleanedArtist, title)
+                    ?: ArtworkResolver.saveBitmapToCache(context, cleanedArtist, title, artBitmap)
                 if (cachedPath != null) {
                     mainHandler.post {
                         if (isSameTrack(title, artist, _uiState.value.trackTitle, _uiState.value.artist)) {
@@ -793,7 +959,7 @@ class MusicTrackerEngine private constructor(
             .replace("• Spotify", "", ignoreCase = true)
             .replace("• Topic", "", ignoreCase = true)
             .replace("- Topic", "", ignoreCase = true)
-            .replace(Regex("\\b(ft|feat|featuring)\\.?\\s+.*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+\\b(ft|feat|featuring)\\.?\\s+.*$", RegexOption.IGNORE_CASE), "")
             .trim()
         return if (isPlaceholderArtist(cleaned)) "" else cleaned
     }
@@ -804,7 +970,7 @@ class MusicTrackerEngine private constructor(
         // Remove bracketed info like (Official Video), (feat. Artist), [Lyrics], etc.
         t = t.replace(Regex("\\((official|lyrics?|audio|video|visualizer|live|remix|remaster|hd|4k|ft|feat|featuring)[^\\)]*\\)", RegexOption.IGNORE_CASE), "")
         t = t.replace(Regex("\\[(official|lyrics?|audio|video|visualizer|live|remix|remaster|hd|4k|ft|feat|featuring)[^\\]]*\\]", RegexOption.IGNORE_CASE), "")
-        t = t.replace(Regex("\\b(ft|feat|featuring)\\.?\\s+.*$", RegexOption.IGNORE_CASE), "")
+        t = t.replace(Regex("\\s+\\b(ft|feat|featuring)\\.?\\s+.*$", RegexOption.IGNORE_CASE), "")
 
         val tags = listOf(
             "(official video)", "[official video]",
@@ -824,13 +990,15 @@ class MusicTrackerEngine private constructor(
         for (tag in tags) {
             t = t.replace(tag, "")
         }
-        return t.replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), "").trim().replace(Regex("\\s+"), " ")
+        val normalized = t.replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), "").trim().replace(Regex("\\s+"), " ")
+        return normalized.ifBlank { title.trim().lowercase(Locale.ROOT) }
     }
 
     fun normalizeArtistName(artist: String?): String {
         val cleaned = cleanArtistName(artist)
         if (cleaned.isBlank() || isPlaceholderArtist(cleaned)) return "unknown artist"
-        return cleaned.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), "").trim().replace(Regex("\\s+"), " ")
+        val normalized = cleaned.lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{M}\\p{N} ]"), "").trim().replace(Regex("\\s+"), " ")
+        return normalized.ifBlank { cleaned.lowercase(Locale.ROOT) }
     }
 
     fun isSameTrack(t1: String?, a1: String?, t2: String?, a2: String?): Boolean {
@@ -990,18 +1158,18 @@ class MusicTrackerEngine private constructor(
         track.sourcePackage == pkg && isSameTrack(title, artist, track.title, track.artist)
 
     private fun finishCurrentTrackSession() {
+        reconcileActiveElapsedTime()
         stopTicker()
         flushPendingSecondsToDb()
         val seconds = _uiState.value.currentSessionSeconds
         currentDbSessionId?.let { sid ->
             closeSessionInDatabase(sid, seconds)
-            if (seconds < 5L) discardShortSession(sid, seconds)
+            if (seconds < 5L) discardShortSession(sid, seconds, allowResume = false)
         }
         activeSessionGeneration.incrementAndGet()
         currentDbSessionId = null
         sessionTrack = null
         sessionAttachmentPending = false
-        pendingShortSessionDiscard = null
         currentSessionSecondsByDate.clear()
         countedDatesForCurrentSession.clear()
         currentSessionPlayCount = 1
@@ -1018,11 +1186,12 @@ class MusicTrackerEngine private constructor(
         isYt: Boolean,
         directArtUrl: String?
     ): Boolean {
-        val pending = pendingShortSessionDiscard ?: return false
-        if (!matchesSessionTrack(pending.track, title, artist, pkg)) return false
+        val pending = pendingShortSessionDiscards.values
+            .filter { matchesSessionTrack(it.track, title, artist, pkg) }
+            .maxByOrNull { it.token }
+            ?: return false
         if (pendingShortSessionDiscards.remove(pending.token) == null) return false
 
-        pendingShortSessionDiscard = pendingShortSessionDiscards.values.maxByOrNull { it.token }
         activeSessionGeneration.incrementAndGet()
         currentDbSessionId = pending.sessionId
         sessionTrack = SessionTrack(title, artist, pkg)
@@ -1063,7 +1232,7 @@ class MusicTrackerEngine private constructor(
         sessionAttachmentPending = true
         val genreRevision = manualGenreRevision.get()
         maxObservedPositionMs = 0L
-        lastLoopDetectionTimestamp = 0L
+        lastLoopDetectionTimestamp = -1L
         currentSessionPlayCount = 1
         stableTrackDurationMs = metadataForTrack(title, artist, pkg)
             ?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.takeIf { it > 0L } ?: 0L
@@ -1156,6 +1325,8 @@ class MusicTrackerEngine private constructor(
                         currentDbSessionId = candidate.sessionId
                         currentSessionPlayCount = candidate.playCount
                         currentSessionDate = candidate.sessionDate
+                        val liveToday = todayDay
+                        val rolledOverDuringAttach = liveToday.date != today.date
                         currentSessionSecondsByDate.clear()
                         val restoredDurations = PlaybackSessionDurations.parse(candidate.dailyDurations)
                         if (restoredDurations.isEmpty()) {
@@ -1167,14 +1338,31 @@ class MusicTrackerEngine private constructor(
                         countedDatesForCurrentSession.clear()
                         countedDatesForCurrentSession.addAll(currentSessionSecondsByDate.keys)
                         countedDatesForCurrentSession.add(candidate.sessionDate)
+                        currentSessionSecondsByDate.putIfAbsent(liveToday.date, 0L)
+                        val shouldCountLiveToday = if (rolledOverDuringAttach) {
+                            countedDatesForCurrentSession.add(liveToday.date)
+                        } else {
+                            candidate.countedToday
+                        }
 
                         _uiState.update {
                             it.copy(
                                 currentSessionSeconds = candidate.carriedSeconds,
-                                todaySessionCount = if (candidate.countedToday) it.todaySessionCount + 1 else it.todaySessionCount
+                                todaySessionCount = if (shouldCountLiveToday) it.todaySessionCount + 1 else it.todaySessionCount
                             )
                         }
-                        if (candidate.countedToday) {
+                        if (rolledOverDuringAttach && shouldCountLiveToday) {
+                            enqueueDbWrite {
+                                repository.incrementSessionCount(
+                                    liveToday.date,
+                                    liveToday.year,
+                                    liveToday.month,
+                                    liveToday.day,
+                                    liveToday.dayOfWeek
+                                )
+                            }
+                            convergeTodayCountFromDb(liveToday.date)
+                        } else if (candidate.countedToday) {
                             convergeTodayCountFromDb(today.date)
                         }
                         if (_uiState.value.isActivelyPlaying) startTicker()
@@ -1187,7 +1375,10 @@ class MusicTrackerEngine private constructor(
                     } else candidate
                 }.await()
             }.getOrElse {
-                if (isCurrentSession(generation)) sessionAttachmentPending = false
+                if (isCurrentSession(generation)) {
+                    sessionAttachmentPending = false
+                    _uiState.update { state -> state.copy(isActivelyPlaying = false) }
+                }
                 Log.w(TAG, "Unable to attach playback session: ${it.message}")
                 return@launch
             } ?: return@launch
@@ -1208,7 +1399,7 @@ class MusicTrackerEngine private constructor(
                     }
                 }
 
-                val resolvedArt = ArtworkResolver.resolveArtwork(context, artist, title, directArtUrl)
+                val resolvedArt = ArtworkResolver.resolveArtwork(context, latestArtist, title, directArtUrl)
                 if (isCurrentSession(generation) && !resolvedArt.isNullOrBlank() && resolvedArt != directArtUrl) {
                     _uiState.update { it.copy(artworkUrl = resolvedArt) }
                     enqueueDbWrite { repository.updateSessionArtwork(attachment.sessionId, resolvedArt) }.await()
@@ -1292,8 +1483,8 @@ class MusicTrackerEngine private constructor(
         if (!_uiState.value.isActivelyPlaying || controllerPosMs < 0L) return false
         if (isPlaceholderTitle(_uiState.value.trackTitle)) return false
 
-        val now = System.currentTimeMillis()
-        if (now - lastLoopDetectionTimestamp < 5000L) {
+        val now = elapsedRealtimeProvider()
+        if (lastLoopDetectionTimestamp >= 0L && (now - lastLoopDetectionTimestamp) in 0L until 5000L) {
             // Debounce loop triggers within 5 seconds
             return false
         }
@@ -1368,7 +1559,7 @@ class MusicTrackerEngine private constructor(
 
     private fun resetLoopTracking() {
         maxObservedPositionMs = 0L
-        lastLoopDetectionTimestamp = System.currentTimeMillis()
+        lastLoopDetectionTimestamp = elapsedRealtimeProvider()
     }
 
     private fun updateCurrentSessionDetails(
@@ -1473,7 +1664,7 @@ class MusicTrackerEngine private constructor(
      * across midnight contributed to more than one day; each day rolls back
      * only what it received.
      */
-    private fun discardShortSession(sid: Long, seconds: Long) {
+    private fun discardShortSession(sid: Long, seconds: Long, allowResume: Boolean = true) {
         val sessionDate = currentSessionDate
         val perDate = currentSessionSecondsByDate.toMap()
         val mappedSum = perDate.values.sum()
@@ -1481,27 +1672,26 @@ class MusicTrackerEngine private constructor(
         // map; they belong to the start date this process did not observe.
         val untracked = (seconds - mappedSum).coerceAtLeast(0L)
         val counted = countedDatesForCurrentSession.toSet()
-        val pending = PendingShortSessionDiscard(
-            token = shortSessionDiscardToken.incrementAndGet(),
-            track = sessionTrack ?: SessionTrack(_uiState.value.trackTitle, _uiState.value.artist, _uiState.value.sourcePackage),
-            sessionId = sid,
-            sessionDate = sessionDate,
-            durationSeconds = seconds,
-            perDateSeconds = perDate,
-            countedDates = counted
-        )
-        pendingShortSessionDiscard = pending
-        pendingShortSessionDiscards[pending.token] = pending
+        val pending = if (allowResume) {
+            PendingShortSessionDiscard(
+                token = shortSessionDiscardToken.incrementAndGet(),
+                track = sessionTrack ?: SessionTrack(_uiState.value.trackTitle, _uiState.value.artist, _uiState.value.sourcePackage),
+                sessionId = sid,
+                sessionDate = sessionDate,
+                durationSeconds = seconds,
+                perDateSeconds = perDate,
+                countedDates = counted
+            ).also { pendingShortSessionDiscards[it.token] = it }
+        } else {
+            null
+        }
         currentDbSessionId = null
         currentSessionSecondsByDate.clear()
         countedDatesForCurrentSession.clear()
 
         enqueueDbWrite {
-            if (pendingShortSessionDiscards.remove(pending.token) == null) {
+            if (pending != null && pendingShortSessionDiscards.remove(pending.token) == null) {
                 return@enqueueDbWrite false
-            }
-            if (pendingShortSessionDiscard?.token == pending.token) {
-                pendingShortSessionDiscard = pendingShortSessionDiscards.values.maxByOrNull { it.token }
             }
             repository.deleteSession(sid)
             for ((date, secs) in perDate) {
@@ -1536,6 +1726,7 @@ class MusicTrackerEngine private constructor(
 
         if (!_uiState.value.isActivelyPlaying && !sessionAttachmentPending && currentDbSessionId == null) return
 
+        reconcileActiveElapsedTime()
         stopTicker()
         flushPendingSecondsToDb()
 
@@ -1548,7 +1739,7 @@ class MusicTrackerEngine private constructor(
         sessionAttachmentPending = false
         if (sessionTotalSec < 5L && sid != null) {
             // Discard session shorter than 5 seconds (ghost/skip)
-            discardShortSession(sid, sessionTotalSec)
+            discardShortSession(sid, sessionTotalSec, allowResume = true)
             _uiState.update {
                 it.copy(
                     isActivelyPlaying = false,
@@ -1565,23 +1756,62 @@ class MusicTrackerEngine private constructor(
         }
     }
 
+    private fun creditElapsedSeconds(seconds: Long) {
+        if (seconds <= 0L) return
+        // Increments run inside update so a concurrent DB reload's
+        // write can never be reverted by a stale-base copy
+        _uiState.update {
+            it.copy(
+                currentSessionSeconds = it.currentSessionSeconds + seconds,
+                todayTotalSeconds = it.todayTotalSeconds + seconds
+            )
+        }
+        pendingSecondsForDb.addAndGet(seconds)
+    }
+
+    /**
+     * Reconciles active playback time using monotonic [SystemClock.elapsedRealtime]
+     * so screen-off audio offload or delayed coroutine wakeups still credit the
+     * full elapsed listening duration. Splits credits across midnight when the
+     * calendar date changes between ticks.
+     */
+    private fun reconcileActiveElapsedTime(): Long {
+        if (!_uiState.value.isActivelyPlaying || lastTickElapsedRealtimeMs < 0L) {
+            return 0L
+        }
+        val nowElapsed = elapsedRealtimeProvider()
+        val deltaMs = (nowElapsed - lastTickElapsedRealtimeMs).coerceAtLeast(0L)
+        lastTickElapsedRealtimeMs = nowElapsed
+
+        val totalMs = accumulatedSubSecondMs + deltaMs
+        val secondsToAdd = totalMs / 1_000L
+        accumulatedSubSecondMs = totalMs % 1_000L
+        if (secondsToAdd <= 0L) return 0L
+
+        val nowDay = currentDayKey()
+        if (nowDay.date == todayDay.date) {
+            creditElapsedSeconds(secondsToAdd)
+        } else {
+            val nowWallMs = System.currentTimeMillis()
+            val afterMidnightSeconds = ((nowWallMs - startOfDayMillis(nowDay)).coerceAtLeast(0L) / 1_000L)
+                .coerceAtMost(secondsToAdd)
+            val beforeMidnightSeconds = (secondsToAdd - afterMidnightSeconds).coerceAtLeast(0L)
+            creditElapsedSeconds(beforeMidnightSeconds)
+            checkDayRollover(reconcileFirst = false)
+            creditElapsedSeconds(afterMidnightSeconds)
+        }
+        return secondsToAdd
+    }
+
     private fun startTicker() {
         tickerJob?.cancel()
+        lastTickElapsedRealtimeMs = elapsedRealtimeProvider()
+        accumulatedSubSecondMs = 0L
         tickerJob = scope.launch {
             while (isActive) {
                 delay(1000L)
-                checkDayRollover()
-
-                // Increments run inside update so a concurrent DB reload's
-                // write can never be reverted by a stale-base copy
-                _uiState.update {
-                    it.copy(
-                        currentSessionSeconds = it.currentSessionSeconds + 1,
-                        todayTotalSeconds = it.todayTotalSeconds + 1
-                    )
-                }
-
-                pendingSecondsForDb.incrementAndGet()
+                reconcileActiveElapsedTime()
+                checkDayRollover(reconcileFirst = false)
 
                 // Check for real-time track looping/repeating during active playback.
                 // The ticker shares the main dispatcher with playback and metadata callbacks.
@@ -1600,6 +1830,8 @@ class MusicTrackerEngine private constructor(
     private fun stopTicker() {
         tickerJob?.cancel()
         tickerJob = null
+        lastTickElapsedRealtimeMs = -1L
+        accumulatedSubSecondMs = 0L
     }
 
     /**
@@ -1680,6 +1912,17 @@ class MusicTrackerEngine private constructor(
             dayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
         )
     }
+
+    private fun startOfDayMillis(day: DayKey): Long =
+        Calendar.getInstance().apply {
+            set(Calendar.YEAR, day.year)
+            set(Calendar.MONTH, day.month - 1)
+            set(Calendar.DAY_OF_MONTH, day.day)
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
 
     @Suppress("StaticFieldLeak")
     companion object {

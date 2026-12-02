@@ -8,10 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -39,10 +42,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +69,7 @@ import com.example.ui.components.RecordMark
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.YearlyAnalyticsView
 import com.example.ui.components.historyTrackItems
+import com.example.ui.components.isPlaceholderTrack
 import com.example.ui.theme.BentoPrimary
 import com.example.ui.theme.BentoTextPrimary
 import com.example.ui.theme.BentoTextSecondary
@@ -81,12 +86,22 @@ fun MusicTrackerScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val state by viewModel.analyticsState.collectAsState()
+    val state by viewModel.analyticsState.collectAsStateWithLifecycle()
     val updateState by updateManager.state.collectAsStateWithLifecycle()
     var selectedTrack by remember { mutableStateOf<UniqueTrackItem?>(null) }
     val scrollStates = TrackerTab.entries.map { rememberLazyListState() }
-    var showInfoDialog by remember { mutableStateOf(false) }
-    var showUpdateDialog by remember { mutableStateOf(false) }
+    val tabStateHolder = rememberSaveableStateHolder()
+    val likedKeys =
+        remember(state.likedTracks) {
+            buildSet {
+                state.likedTracks.forEach {
+                    add(it.trackKey)
+                    GenreTags.trackKey(it.artist, it.title)?.let(::add)
+                }
+            }
+        }
+    var showInfoDialog by rememberSaveable { mutableStateOf(false) }
+    var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize().background(JournalBackground),
@@ -96,7 +111,8 @@ fun MusicTrackerScreen(
             Column {
                 if (
                     state.selectedTab != TrackerTab.DAILY &&
-                        state.trackerState.playbackControls.canPlayPause
+                        state.trackerState.playbackControls.canPlayPause &&
+                        !state.trackerState.isPlaceholderTrack()
                 ) {
                     MiniPlaybackBar(
                         state.trackerState,
@@ -161,7 +177,8 @@ fun MusicTrackerScreen(
             modifier =
                 Modifier.fillMaxSize()
                     .padding(innerPadding)
-                    .windowInsetsPadding(WindowInsets.statusBars),
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             contentPadding =
                 androidx.compose.foundation.layout.PaddingValues(
                     horizontal = 20.dp,
@@ -230,57 +247,73 @@ fun MusicTrackerScreen(
 
             if (state.selectedTab == TrackerTab.HISTORY) {
                 item(key = "history_header") {
-                    HistoryHeader(
-                        state,
-                        viewModel::selectHistoryRange,
-                        viewModel::selectHistoryDate,
-                        viewModel::setHistoryQuery,
-                        viewModel::selectHistorySort,
-                    )
+                    tabStateHolder.SaveableStateProvider(key = TrackerTab.HISTORY.name) {
+                        HistoryHeader(
+                            state,
+                            viewModel::selectHistoryRange,
+                            viewModel::selectHistoryDate,
+                            viewModel::setHistoryQuery,
+                            viewModel::selectHistorySort,
+                        )
+                    }
                 }
                 historyTrackItems(state, { selectedTrack = it }, viewModel::loadMoreHistory) { track, liked ->
                     viewModel.setTrackLiked(track.title, track.artist, track.artworkUrl, liked)
                 }
             } else {
-                item(key = state.selectedTab.name) {
+                item(key = "tab_content") {
                     Crossfade(targetState = state.selectedTab, label = "destination") { tab ->
-                        when (tab) {
-                            TrackerTab.DAILY ->
-                                DailyListeningView(
-                                    state = state,
-                                    onSetDailyGoal = viewModel::setDailyGoalMinutes,
-                                    onOpenYtMusic = { viewModel.launchYouTubeMusic(context) },
-                                    onPlaybackCommand = viewModel::sendPlaybackCommand,
-                                    onSeek = viewModel::seekTo,
-                                    onTrackLiked = viewModel::setTrackLiked,
-                                    onEditTrackGenre = viewModel::setTrackGenre,
-                                )
-                            TrackerTab.HISTORY -> Unit
-                            TrackerTab.INSIGHTS ->
-                                YearlyAnalyticsView(
-                                    state,
-                                    viewModel::selectYear,
-                                    viewModel::seedSampleData,
-                                )
-                            TrackerTab.GENRES ->
-                                GenrePieChartCard(
-                                    genreData = state.genreAnalytics,
-                                    existingGenres = state.existingGenres,
-                                    selectedGenre = state.selectedGenre,
-                                    selectedGenreTracks = state.selectedGenreTracks,
-                                    onGenreSelected = viewModel::selectGenre,
-                                    onEditTrackGenre = viewModel::setTrackGenre,
-                                    onScopeSelected = viewModel::selectGenreScope,
-                                    onSeedSampleData = viewModel::seedSampleData,
-                                    topTracks = state.tasteTracks,
-                                    topArtists = state.tasteArtists,
-                                    bounds = state.tasteBounds,
-                                    likedTracks = state.likedTracks,
-                                    onTrackLiked = { track, liked ->
-                                        viewModel.setTrackLiked(track.title, track.artist, track.artworkUrl, liked)
-                                    },
-                                    onUnlikeTrack = { viewModel.setTrackLiked(it.title, it.artist, it.artworkUrl, false) },
-                                )
+                        tabStateHolder.SaveableStateProvider(key = tab.name) {
+                            when (tab) {
+                                TrackerTab.DAILY ->
+                                    DailyListeningView(
+                                        state = state,
+                                        onSetDailyGoal = viewModel::setDailyGoalMinutes,
+                                        onOpenYtMusic = { viewModel.launchYouTubeMusic(context) },
+                                        onPlaybackCommand = viewModel::sendPlaybackCommand,
+                                        onSeek = viewModel::seekTo,
+                                        onTrackLiked = viewModel::setTrackLiked,
+                                        onEditTrackGenre = viewModel::setTrackGenre,
+                                    )
+                                TrackerTab.HISTORY -> Unit
+                                TrackerTab.INSIGHTS ->
+                                    YearlyAnalyticsView(
+                                        state,
+                                        viewModel::selectYear,
+                                        viewModel::seedSampleData,
+                                    )
+                                TrackerTab.GENRES ->
+                                    GenrePieChartCard(
+                                        genreData = state.genreAnalytics,
+                                        existingGenres = state.existingGenres,
+                                        selectedGenre = state.selectedGenre,
+                                        selectedGenreTracks = state.selectedGenreTracks,
+                                        onGenreSelected = viewModel::selectGenre,
+                                        onEditTrackGenre = viewModel::setTrackGenre,
+                                        onScopeSelected = viewModel::selectGenreScope,
+                                        onSeedSampleData = viewModel::seedSampleData,
+                                        topTracks = state.tasteTracks,
+                                        topArtists = state.tasteArtists,
+                                        bounds = state.tasteBounds,
+                                        likedTracks = state.likedTracks,
+                                        onTrackLiked = { track, liked ->
+                                            viewModel.setTrackLiked(
+                                                track.title,
+                                                track.artist,
+                                                track.artworkUrl,
+                                                liked,
+                                            )
+                                        },
+                                        onUnlikeTrack = {
+                                            viewModel.setTrackLiked(
+                                                it.title,
+                                                it.artist,
+                                                it.artworkUrl,
+                                                false,
+                                            )
+                                        },
+                                    )
+                            }
                         }
                     }
                 }
@@ -293,7 +326,7 @@ fun MusicTrackerScreen(
     selectedTrack?.let {
         TrackDetailsDialog(
             it, { selectedTrack = null }, viewModel::setTrackGenre, state.existingGenres,
-            isLiked = state.likedTracks.any { liked -> liked.trackKey == GenreTags.trackKey(it.artist, it.title) },
+            isLiked = GenreTags.trackKey(it.artist, it.title)?.let { key -> key in likedKeys } == true,
             onLikeChanged = { liked -> viewModel.setTrackLiked(it.title, it.artist, it.artworkUrl, liked) },
         )
     }

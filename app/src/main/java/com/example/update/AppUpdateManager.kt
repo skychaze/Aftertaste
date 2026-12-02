@@ -6,16 +6,22 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
-import android.content.pm.Signature
+import android.database.Cursor
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
+import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import com.example.BuildConfig
 import java.io.File
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -49,6 +57,34 @@ private data class PendingDownload(
     val fileName: String,
 )
 
+internal data class SignerInfo(
+    val currentDigests: Set<String>,
+    val historyDigests: Set<String> = emptySet(),
+    val hasMultipleSigners: Boolean = false,
+)
+
+internal interface UpdateDownloadBackend {
+    fun enqueue(request: DownloadManager.Request): Long
+    fun query(id: Long): Cursor?
+    fun remove(id: Long): Int
+}
+
+private class SystemDownloadBackend(
+    private val downloadManagerProvider: () -> DownloadManager?,
+) : UpdateDownloadBackend {
+    override fun enqueue(request: DownloadManager.Request): Long {
+        val dm = downloadManagerProvider() ?: error("DownloadManager unavailable")
+        return dm.enqueue(request)
+    }
+
+    override fun query(id: Long): Cursor? =
+        downloadManagerProvider()?.query(DownloadManager.Query().setFilterById(id))
+
+    override fun remove(id: Long): Int =
+        downloadManagerProvider()?.remove(id) ?: 0
+}
+
+private const val TAG = "AppUpdateManager"
 private const val DEFAULT_LATEST_RELEASE_URL = "https://api.github.com/repos/skychaze/Aftertaste/releases/latest"
 private const val PREFERENCES_NAME = "app_update_download"
 private const val UPDATE_DIRECTORY = "updates"
@@ -70,146 +106,376 @@ private const val KEY_RELEASE_NOTES = "release_notes"
  * installer. One instance lives in [com.example.YTTrackerApplication] so a
  * download survives Activity restarts.
  */
-class AppUpdateManager(
+class AppUpdateManager internal constructor(
     context: Context,
-    private val latestReleaseUrl: String = DEFAULT_LATEST_RELEASE_URL,
+    private val latestReleaseUrl: String,
+    private val installedVersion: InstalledVersion,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val pollIntervalMs: Long = POLL_INTERVAL_MS,
+    downloadBackendOverride: UpdateDownloadBackend? = null,
+    private val externalFilesDirOverride: (() -> File?)? = null,
+    private val archiveInfoOverride: ((File) -> PackageInfo?)? = null,
+    private val installedInfoOverride: (() -> PackageInfo?)? = null,
+    private val canInstallPackagesOverride: (() -> Boolean)? = null,
+    private val launchInstallerOverride: ((File) -> Unit)? = null,
 ) {
+    constructor(
+        context: Context,
+        latestReleaseUrl: String = DEFAULT_LATEST_RELEASE_URL,
+    ) : this(
+        context = context,
+        latestReleaseUrl = latestReleaseUrl,
+        installedVersion = InstalledVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong()),
+    )
+
     private val appContext = context.applicationContext
-    private val downloadManager = appContext.getSystemService(DownloadManager::class.java)
+    private val downloadBackend: UpdateDownloadBackend = downloadBackendOverride
+        ?: SystemDownloadBackend { appContext.getSystemService(DownloadManager::class.java) }
     private val preferences = appContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val packageManager = appContext.packageManager
-    private val installedVersion = InstalledVersion(BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
     private val client = defaultClient()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val exceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w(TAG, "Unhandled error in AppUpdateManager", throwable)
+    }
+    private val scope = CoroutineScope(SupervisorJob() + ioDispatcher + exceptionHandler)
 
     private val _state = MutableStateFlow(AppUpdateState(installed = installedVersion))
     val state: StateFlow<AppUpdateState> = _state.asStateFlow()
 
+    private val stateMutex = Mutex()
+    private val enqueueInProgress = AtomicBoolean(false)
+    private val checkInProgress = AtomicBoolean(false)
+    private val pollLock = Any()
+
+    @Volatile
     private var pollJob: Job? = null
+
+    @Volatile
     private var awaitingInstallPermission = false
+
+    @Volatile
+    private var pollingPaused = false
 
     /** Restores a download that outlived the previous process without touching the network. */
     fun onAppStart() {
         scope.launch {
-            if (readPendingDownload() == null) {
-                pruneUpdateDirectory(keep = null)
-            } else {
-                refreshDownloadStatus()
+            stateMutex.withLock {
+                restorePendingDownloadLocked()
             }
         }
     }
 
     /** Checks the newest release. Ignored while a download is pending or ready. */
-    fun checkForUpdate() {
-        val phase = _state.value.phase
-        if (phase == AppUpdatePhase.CHECKING || phase == AppUpdatePhase.AVAILABLE ||
-            phase == AppUpdatePhase.DOWNLOADING || phase == AppUpdatePhase.READY
-        ) {
+    fun checkForUpdate() = checkForUpdate(force = false)
+
+    /** Checks the newest release. When [force] is true, re-checks even from AVAILABLE or READY. */
+    fun checkForUpdate(force: Boolean) {
+        if (!checkInProgress.compareAndSet(false, true)) return
+        var transitioned = false
+        while (true) {
+            val current = _state.value
+            val phase = current.phase
+            if (phase == AppUpdatePhase.CHECKING || phase == AppUpdatePhase.DOWNLOADING) {
+                break
+            }
+            if (!force && (phase == AppUpdatePhase.AVAILABLE || phase == AppUpdatePhase.READY)) {
+                break
+            }
+            val next = current.copy(
+                phase = AppUpdatePhase.CHECKING,
+                release = null,
+                progress = 0f,
+                waitingForNetwork = false,
+                error = null,
+            )
+            if (_state.compareAndSet(current, next)) {
+                transitioned = true
+                break
+            }
+        }
+        if (!transitioned) {
+            checkInProgress.set(false)
             return
         }
-        _state.update { it.copy(phase = AppUpdatePhase.CHECKING, error = null) }
         scope.launch {
-            fetchLatestRelease()
-                .onSuccess { release ->
-                    if (!ReleaseParser.isUpdateAvailable(installedVersion, release)) {
-                        forgetDownload(readPendingDownload())
-                        markUpToDate()
-                    } else {
-                        pruneUpdateDirectory(keep = ReleaseParser.downloadFileName(release))
+            try {
+                val shouldFetch = stateMutex.withLock {
+                    if (_state.value.phase != AppUpdatePhase.CHECKING) return@withLock false
+                    if (!force) {
                         val pending = readPendingDownload()
-                        if (pending != null && pending.release.versionName == release.versionName &&
-                            pending.release.versionCode == release.versionCode
-                        ) {
-                            refreshDownloadStatus()
-                        } else {
-                            forgetDownload(pending)
-                            _state.update {
-                                it.copy(
-                                    phase = AppUpdatePhase.AVAILABLE,
-                                    release = release,
-                                    progress = 0f,
-                                    waitingForNetwork = false,
-                                    error = null
-                                )
+                        if (pending != null) {
+                            if (!ReleaseParser.isUpdateAvailable(installedVersion, pending.release)) {
+                                forgetDownload(pending)
+                                pruneUpdateDirectory(keep = null)
+                            } else {
+                                refreshDownloadStatusLocked()
+                                val restoredPhase = _state.value.phase
+                                if (restoredPhase == AppUpdatePhase.DOWNLOADING || restoredPhase == AppUpdatePhase.READY) {
+                                    return@withLock false
+                                }
+                                _state.update {
+                                    it.copy(
+                                        phase = AppUpdatePhase.CHECKING,
+                                        release = null,
+                                        progress = 0f,
+                                        waitingForNetwork = false,
+                                        error = null,
+                                    )
+                                }
                             }
                         }
                     }
+                    true
                 }
-                .onFailure {
-                    _state.update {
-                        it.copy(phase = AppUpdatePhase.ERROR, error = AppUpdateError.CHECK, waitingForNetwork = false)
-                    }
+                if (!shouldFetch) return@launch
+
+                val result = fetchLatestRelease()
+                stateMutex.withLock {
+                    if (_state.value.phase != AppUpdatePhase.CHECKING) return@withLock
+                    result
+                        .onSuccess { release ->
+                            if (!ReleaseParser.isUpdateAvailable(installedVersion, release)) {
+                                forgetDownload(readPendingDownload())
+                                pruneUpdateDirectory(keep = null)
+                                markUpToDate()
+                            } else {
+                                val pending = readPendingDownload()
+                                if (pending != null &&
+                                    pending.release.versionName == release.versionName &&
+                                    pending.release.versionCode == release.versionCode
+                                ) {
+                                    pruneUpdateDirectory(keep = pending.fileName)
+                                    refreshDownloadStatusLocked()
+                                } else {
+                                    if (pending != null) {
+                                        forgetDownload(pending)
+                                    }
+                                    pruneUpdateDirectory(keep = null)
+                                    setAvailable(release)
+                                }
+                            }
+                        }
+                        .onFailure {
+                            _state.update {
+                                it.copy(
+                                    phase = AppUpdatePhase.ERROR,
+                                    release = null,
+                                    progress = 0f,
+                                    waitingForNetwork = false,
+                                    error = AppUpdateError.CHECK,
+                                )
+                            }
+                        }
                 }
+            } finally {
+                checkInProgress.set(false)
+            }
         }
     }
 
     /** Enqueues the release APK in DownloadManager and tracks its progress. */
     fun startDownload() {
-        val current = _state.value
-        val release = current.release ?: return
-        val canStart = current.phase == AppUpdatePhase.AVAILABLE ||
-            (current.phase == AppUpdatePhase.ERROR &&
-                (current.error == AppUpdateError.DOWNLOAD || current.error == AppUpdateError.VERIFY))
-        if (!canStart) return
-
-        _state.update {
-            it.copy(phase = AppUpdatePhase.DOWNLOADING, progress = 0f, waitingForNetwork = false, error = null)
+        if (!enqueueInProgress.compareAndSet(false, true)) return
+        var releaseToDownload: AvailableRelease? = null
+        while (true) {
+            val current = _state.value
+            val release = current.release
+            val canStart = release != null && (
+                current.phase == AppUpdatePhase.AVAILABLE ||
+                    (current.phase == AppUpdatePhase.ERROR &&
+                        (current.error == AppUpdateError.DOWNLOAD || current.error == AppUpdateError.VERIFY))
+                )
+            if (!canStart) break
+            val next = current.copy(
+                phase = AppUpdatePhase.DOWNLOADING,
+                progress = 0f,
+                waitingForNetwork = false,
+                error = null,
+            )
+            if (_state.compareAndSet(current, next)) {
+                releaseToDownload = release
+                break
+            }
         }
-        scope.launch { enqueueDownload(release) }
+        val release = releaseToDownload
+        if (release == null) {
+            enqueueInProgress.set(false)
+            return
+        }
+        pollingPaused = false
+        scope.launch {
+            var cleared = false
+            try {
+                stateMutex.withLock {
+                    try {
+                        enqueueDownloadLocked(release)
+                    } finally {
+                        enqueueInProgress.set(false)
+                        cleared = true
+                    }
+                }
+            } finally {
+                if (!cleared) {
+                    enqueueInProgress.set(false)
+                }
+            }
+        }
     }
 
-    /** Opens the installer, or the unknown-sources setting when Android has not allowed it yet. */
+    /** Re-verifies the APK and opens the installer, or the unknown-sources setting when needed. */
     fun installUpdate() {
-        val phase = _state.value.phase
-        val canInstall = phase == AppUpdatePhase.READY ||
-            (phase == AppUpdatePhase.ERROR && _state.value.error == AppUpdateError.INSTALL)
+        val current = _state.value
+        val canInstall = current.phase == AppUpdatePhase.READY ||
+            (current.phase == AppUpdatePhase.ERROR && current.error == AppUpdateError.INSTALL)
         if (!canInstall) return
-        val pending = readPendingDownload() ?: return
-        val file = releaseFile(pending)
-        if (!file.isFile || file.length() != pending.release.sizeBytes) {
-            forgetDownload(pending)
-            _state.update { it.copy(phase = AppUpdatePhase.ERROR, error = AppUpdateError.VERIFY, progress = 0f) }
-            return
-        }
-        if (!canInstallPackages()) {
-            awaitingInstallPermission = true
-            runCatching {
-                appContext.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${appContext.packageName}".toUri())
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            }.onFailure {
-                awaitingInstallPermission = false
-                _state.update { it.copy(phase = AppUpdatePhase.ERROR, error = AppUpdateError.INSTALL) }
+        scope.launch {
+            stateMutex.withLock {
+                val locked = _state.value
+                val stillCanInstall = locked.phase == AppUpdatePhase.READY ||
+                    (locked.phase == AppUpdatePhase.ERROR && locked.error == AppUpdateError.INSTALL)
+                if (!stillCanInstall) return@withLock
+
+                val pending = readPendingDownload()
+                if (pending == null) {
+                    forgetDownload(null)
+                    _state.update {
+                        it.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            progress = 0f,
+                            waitingForNetwork = false,
+                            error = AppUpdateError.VERIFY,
+                        )
+                    }
+                    return@withLock
+                }
+                val file = verifyFileIntegrity(pending)
+                if (file == null) {
+                    forgetDownload(pending)
+                    _state.update {
+                        it.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            release = pending.release,
+                            progress = 0f,
+                            waitingForNetwork = false,
+                            error = AppUpdateError.VERIFY,
+                        )
+                    }
+                    return@withLock
+                }
+                if (!canInstallPackages()) {
+                    awaitingInstallPermission = true
+                    runCatching {
+                        appContext.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                "package:${appContext.packageName}".toUri(),
+                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.onSuccess {
+                        _state.update {
+                            it.copy(
+                                phase = AppUpdatePhase.READY,
+                                release = pending.release,
+                                progress = 1f,
+                                waitingForNetwork = false,
+                                error = null,
+                            )
+                        }
+                    }.onFailure {
+                        awaitingInstallPermission = false
+                        _state.update {
+                            it.copy(
+                                phase = AppUpdatePhase.ERROR,
+                                release = pending.release,
+                                error = AppUpdateError.INSTALL,
+                            )
+                        }
+                    }
+                    return@withLock
+                }
+                runCatching { launchInstaller(file) }.onSuccess {
+                    _state.update {
+                        it.copy(
+                            phase = AppUpdatePhase.READY,
+                            release = pending.release,
+                            progress = 1f,
+                            waitingForNetwork = false,
+                            error = null,
+                        )
+                    }
+                }.onFailure {
+                    _state.update {
+                        it.copy(
+                            phase = AppUpdatePhase.ERROR,
+                            release = pending.release,
+                            error = AppUpdateError.INSTALL,
+                        )
+                    }
+                }
             }
-            return
-        }
-        runCatching { launchInstaller(file) }.onFailure {
-            _state.update { it.copy(phase = AppUpdatePhase.ERROR, error = AppUpdateError.INSTALL) }
         }
     }
 
     /** Resumes an install interrupted by the unknown-sources setting and refreshes download progress. */
     fun onActivityResumed() {
+        pollingPaused = false
         if (awaitingInstallPermission) {
             awaitingInstallPermission = false
             if (canInstallPackages()) installUpdate()
             return
         }
         if (_state.value.phase == AppUpdatePhase.DOWNLOADING) {
-            scope.launch { refreshDownloadStatus() }
+            scope.launch {
+                stateMutex.withLock {
+                    refreshDownloadStatusLocked()
+                }
+            }
         }
     }
 
-    private suspend fun enqueueDownload(release: AvailableRelease) {
+    /** Stops background polling while the Activity is not visible. */
+    fun onActivityStopped() {
+        pollingPaused = true
+        stopPolling()
+    }
+
+    internal fun isPollingActive(): Boolean = synchronized(pollLock) { pollJob?.isActive == true }
+
+    private fun restorePendingDownloadLocked() {
+        val pending = readPendingDownload()
+        if (pending == null) {
+            pruneUpdateDirectory(keep = null)
+            return
+        }
+        if (!ReleaseParser.isUpdateAvailable(installedVersion, pending.release)) {
+            forgetDownload(pending)
+            pruneUpdateDirectory(keep = null)
+            if (_state.value.phase == AppUpdatePhase.IDLE) {
+                markUpToDate()
+            }
+            return
+        }
+        refreshDownloadStatusLocked()
+    }
+
+    private fun enqueueDownloadLocked(release: AvailableRelease) {
         val fileName = ReleaseParser.downloadFileName(release)
         runCatching {
+            readPendingDownload()?.let { forgetDownload(it) }
+            val dir = updateDirectory() ?: error("External files directory unavailable")
+            if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory) {
+                error("Could not create update directory")
+            }
+            val destination = File(dir, fileName)
+            if (destination.exists() && !destination.delete()) {
+                error("Could not remove existing update file")
+            }
             val request = DownloadManager.Request(release.downloadUrl.toUri())
                 .setTitle("AfterTaste update")
                 .setMimeType(APK_MIME_TYPE)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
                 .setDestinationInExternalFilesDir(appContext, null, "$UPDATE_DIRECTORY/$fileName")
-            val id = downloadManager.enqueue(request)
+            val id = downloadBackend.enqueue(request)
             val saved = preferences.edit()
                 .putLong(KEY_DOWNLOAD_ID, id)
                 .putString(KEY_VERSION_NAME, release.versionName)
@@ -222,28 +488,37 @@ class AppUpdateManager(
                 .putString(KEY_FILE_NAME, fileName)
                 .commit()
             if (!saved) {
-                downloadManager.remove(id)
+                runCatching { downloadBackend.remove(id) }
                 error("Could not persist the download id")
             }
         }.onFailure {
             _state.update {
-                it.copy(phase = AppUpdatePhase.ERROR, release = release, error = AppUpdateError.DOWNLOAD)
+                it.copy(
+                    phase = AppUpdatePhase.ERROR,
+                    release = release,
+                    progress = 0f,
+                    waitingForNetwork = false,
+                    error = AppUpdateError.DOWNLOAD,
+                )
             }
             return
         }
         startPolling()
     }
 
-    private suspend fun refreshDownloadStatus() {
+    private fun refreshDownloadStatusLocked() {
+        if (enqueueInProgress.get()) return
         val pending = readPendingDownload()
         if (pending == null) {
             if (_state.value.phase == AppUpdatePhase.DOWNLOADING) {
+                stopPolling()
                 _state.update { it.copy(phase = AppUpdatePhase.AVAILABLE, progress = 0f, waitingForNetwork = false) }
             }
             return
         }
         if (!ReleaseParser.isUpdateAvailable(installedVersion, pending.release)) {
             forgetDownload(pending)
+            pruneUpdateDirectory(keep = null)
             markUpToDate()
             return
         }
@@ -257,27 +532,59 @@ class AppUpdateManager(
     }
 
     private fun queryDownloadManager(pending: PendingDownload) {
-        val cursor = downloadManager.query(DownloadManager.Query().setFilterById(pending.id))
+        val cursor = runCatching { downloadBackend.query(pending.id) }.getOrNull()
+        if (cursor == null) {
+            forgetDownload(pending)
+            _state.update {
+                it.copy(
+                    phase = AppUpdatePhase.ERROR,
+                    release = pending.release,
+                    progress = 0f,
+                    waitingForNetwork = false,
+                    error = AppUpdateError.DOWNLOAD,
+                )
+            }
+            return
+        }
         cursor.use {
             if (!it.moveToFirst()) {
                 forgetDownload(pending)
                 setAvailable(pending.release)
                 return
             }
-            val status = it.getInt(it.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            val written = it.getLong(it.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val progress = (written.toFloat() / pending.release.sizeBytes).coerceIn(0f, 1f)
+            val statusIndex = it.getColumnIndex(DownloadManager.COLUMN_STATUS)
+            val writtenIndex = it.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            if (statusIndex < 0 || writtenIndex < 0) {
+                forgetDownload(pending)
+                _state.update { state ->
+                    state.copy(
+                        phase = AppUpdatePhase.ERROR,
+                        release = pending.release,
+                        progress = 0f,
+                        waitingForNetwork = false,
+                        error = AppUpdateError.DOWNLOAD,
+                    )
+                }
+                return
+            }
+            val status = it.getInt(statusIndex)
+            val written = it.getLong(writtenIndex)
+            val progress = if (pending.release.sizeBytes > 0L) {
+                (written.toFloat() / pending.release.sizeBytes).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
             when (status) {
                 DownloadManager.STATUS_SUCCESSFUL -> verifyDownload(pending)
                 DownloadManager.STATUS_FAILED -> {
                     forgetDownload(pending)
-                    _state.update {
-                        it.copy(
+                    _state.update { state ->
+                        state.copy(
                             phase = AppUpdatePhase.ERROR,
                             release = pending.release,
                             progress = 0f,
                             waitingForNetwork = false,
-                            error = AppUpdateError.DOWNLOAD
+                            error = AppUpdateError.DOWNLOAD,
                         )
                     }
                 }
@@ -288,15 +595,17 @@ class AppUpdateManager(
     }
 
     private fun verifyDownload(pending: PendingDownload) {
-        val file = releaseFile(pending)
-        val valid = file.isFile &&
-            file.length() == pending.release.sizeBytes &&
-            (pending.release.sha256 == null || sha256(file) == pending.release.sha256) &&
-            apkMatchesInstalledApp(file)
-        if (valid) {
+        val file = verifyFileIntegrity(pending)
+        if (file != null) {
             stopPolling()
             _state.update {
-                it.copy(phase = AppUpdatePhase.READY, release = pending.release, progress = 1f, waitingForNetwork = false, error = null)
+                it.copy(
+                    phase = AppUpdatePhase.READY,
+                    release = pending.release,
+                    progress = 1f,
+                    waitingForNetwork = false,
+                    error = null,
+                )
             }
         } else {
             forgetDownload(pending)
@@ -306,10 +615,21 @@ class AppUpdateManager(
                     release = pending.release,
                     progress = 0f,
                     waitingForNetwork = false,
-                    error = AppUpdateError.VERIFY
+                    error = AppUpdateError.VERIFY,
                 )
             }
         }
+    }
+
+    private fun verifyFileIntegrity(pending: PendingDownload): File? {
+        val file = releaseFile(pending) ?: return null
+        val valid = runCatching {
+            file.isFile &&
+                file.length() == pending.release.sizeBytes &&
+                (pending.release.sha256 == null || sha256(file) == pending.release.sha256) &&
+                apkMatchesInstalledApp(file, pending.release.versionCode)
+        }.getOrDefault(false)
+        return if (valid) file else null
     }
 
     private fun setAvailable(release: AvailableRelease) {
@@ -325,26 +645,33 @@ class AppUpdateManager(
                 release = release,
                 progress = progress,
                 waitingForNetwork = waitingForNetwork,
-                error = null
+                error = null,
             )
         }
         startPolling()
     }
 
     private fun startPolling() {
-        if (pollJob?.isActive == true) return
-        pollJob = scope.launch {
-            while (isActive) {
-                delay(POLL_INTERVAL_MS)
-                if (_state.value.phase != AppUpdatePhase.DOWNLOADING) break
-                refreshDownloadStatus()
+        synchronized(pollLock) {
+            if (pollingPaused || pollJob?.isActive == true) return
+            pollJob = scope.launch {
+                while (isActive) {
+                    delay(pollIntervalMs)
+                    if (_state.value.phase != AppUpdatePhase.DOWNLOADING) break
+                    stateMutex.withLock {
+                        if (_state.value.phase != AppUpdatePhase.DOWNLOADING) return@withLock
+                        refreshDownloadStatusLocked()
+                    }
+                }
             }
         }
     }
 
     private fun stopPolling() {
-        pollJob?.cancel()
-        pollJob = null
+        synchronized(pollLock) {
+            pollJob?.cancel()
+            pollJob = null
+        }
     }
 
     private suspend fun fetchLatestRelease(): Result<AvailableRelease> = runCatching {
@@ -380,27 +707,51 @@ class AppUpdateManager(
     }
 
     private fun forgetDownload(pending: PendingDownload?) {
-        val id = pending?.id ?: preferences.getLong(KEY_DOWNLOAD_ID, -1L)
-        if (id >= 0) downloadManager.remove(id)
-        preferences.edit { clear() }
+        val resolved = pending ?: readPendingDownload()
+        val id = resolved?.id ?: preferences.getLong(KEY_DOWNLOAD_ID, -1L)
+        if (id >= 0) {
+            runCatching { downloadBackend.remove(id) }
+        }
+        val fileName = resolved?.fileName ?: preferences.getString(KEY_FILE_NAME, null)
+        if (fileName != null) {
+            runCatching {
+                updateDirectory()?.let { dir -> File(dir, fileName).takeIf(File::exists)?.delete() }
+            }
+        }
+        preferences.edit(commit = true) { clear() }
         stopPolling()
     }
 
     private fun pruneUpdateDirectory(keep: String?) {
-        val directory = updateDirectory()
-        directory.listFiles().orEmpty()
-            .filter { it.isFile && it.name.endsWith(".apk") && it.name != keep }
-            .forEach { it.delete() }
+        val directory = updateDirectory() ?: return
+        runCatching {
+            directory.listFiles().orEmpty()
+                .filter { it.isFile && it.name.endsWith(".apk") && it.name != keep }
+                .forEach { it.delete() }
+        }
     }
 
-    private fun updateDirectory(): File = File(appContext.getExternalFilesDir(null), UPDATE_DIRECTORY)
+    private fun updateDirectory(): File? {
+        val base = if (externalFilesDirOverride != null) {
+            externalFilesDirOverride.invoke()
+        } else {
+            appContext.getExternalFilesDir(null)
+        }
+        return base?.let { File(it, UPDATE_DIRECTORY) }
+    }
 
-    private fun releaseFile(pending: PendingDownload): File = File(updateDirectory(), pending.fileName)
+    private fun releaseFile(pending: PendingDownload): File? =
+        updateDirectory()?.let { File(it, pending.fileName) }
 
     private fun canInstallPackages(): Boolean =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+        canInstallPackagesOverride?.invoke()
+            ?: (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls())
 
     private fun launchInstaller(file: File) {
+        if (launchInstallerOverride != null) {
+            launchInstallerOverride.invoke(file)
+            return
+        }
         val uri = FileProvider.getUriForFile(appContext, "${appContext.packageName}.update.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, APK_MIME_TYPE)
@@ -409,45 +760,73 @@ class AppUpdateManager(
         appContext.startActivity(intent)
     }
 
-    /** The APK must carry the same package name and signer as the installed app. */
-    private fun apkMatchesInstalledApp(file: File): Boolean {
+    /** The APK must carry the same package name, a newer version code, and a trusted signer. */
+    private fun apkMatchesInstalledApp(file: File, expectedVersionCode: Long?): Boolean {
         val archive = archivePackageInfo(file) ?: return false
         if (archive.packageName != appContext.packageName) return false
-        val archiveSigners = signaturesOf(archive).map { sha256(it.toByteArray()) }.toSet()
-        val installedSigners = installedSignerDigests()
-        return archiveSigners.isNotEmpty() && installedSigners.isNotEmpty() && archiveSigners == installedSigners
+        val archiveVersionCode = PackageInfoCompat.getLongVersionCode(archive)
+        if (archiveVersionCode <= installedVersion.versionCode) return false
+        if (expectedVersionCode != null && archiveVersionCode != expectedVersionCode) return false
+        val installedInfo = installedPackageInfo() ?: return false
+        return signersMatch(signerInfoOf(installedInfo), signerInfoOf(archive))
     }
 
-    private fun installedSignerDigests(): Set<String> =
-        signaturesOf(installedPackageInfo()).map { sha256(it.toByteArray()) }.toSet()
-
+    @Suppress("DEPRECATION")
     private fun signingFlags(): Int =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
         else PackageManager.GET_SIGNATURES
 
     @Suppress("DEPRECATION")
-    private fun installedPackageInfo(): PackageInfo =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private fun installedPackageInfo(): PackageInfo? = runCatching {
+        if (installedInfoOverride != null) {
+            installedInfoOverride.invoke()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageInfo(appContext.packageName, PackageManager.PackageInfoFlags.of(signingFlags().toLong()))
         } else {
             packageManager.getPackageInfo(appContext.packageName, signingFlags())
         }
+    }.getOrNull()
 
     @Suppress("DEPRECATION")
-    private fun archivePackageInfo(file: File): PackageInfo? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    private fun archivePackageInfo(file: File): PackageInfo? = runCatching {
+        if (archiveInfoOverride != null) {
+            archiveInfoOverride.invoke(file)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             packageManager.getPackageArchiveInfo(file.path, PackageManager.PackageInfoFlags.of(signingFlags().toLong()))
         } else {
             packageManager.getPackageArchiveInfo(file.path, signingFlags())
         }
+    }.getOrNull()
 
     @Suppress("DEPRECATION")
-    private fun signaturesOf(info: PackageInfo): List<Signature> =
+    private fun signerInfoOf(info: PackageInfo): SignerInfo {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners.orEmpty().toList()
-        } else {
-            info.signatures.orEmpty().toList()
+            val signingInfo = info.signingInfo
+            if (signingInfo != null) {
+                val current = signingInfo.apkContentsSigners.orEmpty()
+                    .map { sha256(it.toByteArray()) }
+                    .toSet()
+                val history = if (signingInfo.hasMultipleSigners()) {
+                    emptySet()
+                } else {
+                    signingInfo.signingCertificateHistory.orEmpty()
+                        .map { sha256(it.toByteArray()) }
+                        .toSet()
+                }
+                return SignerInfo(
+                    currentDigests = current,
+                    historyDigests = history,
+                    hasMultipleSigners = signingInfo.hasMultipleSigners(),
+                )
+            }
         }
+        val legacy = info.signatures.orEmpty().map { sha256(it.toByteArray()) }.toSet()
+        return SignerInfo(
+            currentDigests = legacy,
+            historyDigests = emptySet(),
+            hasMultipleSigners = legacy.size > 1,
+        )
+    }
 
     private fun sha256(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
@@ -464,14 +843,26 @@ class AppUpdateManager(
 
     private fun sha256(data: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(data).toHex()
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(Locale.ROOT, it) }
 
     companion object {
         private const val POLL_INTERVAL_MS = 1_000L
 
+        internal fun signersMatch(installed: SignerInfo, archive: SignerInfo): Boolean {
+            if (installed.currentDigests.isEmpty() || archive.currentDigests.isEmpty()) return false
+            if (installed.hasMultipleSigners || archive.hasMultipleSigners) {
+                return archive.currentDigests == installed.currentDigests
+            }
+            if (archive.currentDigests == installed.currentDigests) return true
+            return archive.historyDigests.isNotEmpty() &&
+                installed.currentDigests.all { it in archive.historyDigests }
+        }
+
         private fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.SECONDS)
             .build()
     }
 }

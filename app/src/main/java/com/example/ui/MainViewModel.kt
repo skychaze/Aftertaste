@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -174,6 +175,7 @@ data class AnalyticsUiState(
     val tasteTracks: List<UniqueTrackItem> = emptyList(),
     val tasteArtists: List<ArtistAggregateRow> = emptyList(),
     val tasteBounds: DateBounds? = null,
+    val todayDate: String = "",
 )
 
 data class DateBounds(val startDate: String, val endDate: String) {
@@ -196,9 +198,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _historyTrackLimit = MutableStateFlow(50)
     private val _genreScope = MutableStateFlow(GenreScope.MONTH)
     private val _selectedGenre = MutableStateFlow<String?>(null)
-    private val _analyticsState = MutableStateFlow(AnalyticsUiState())
+    private val _analyticsState = MutableStateFlow(AnalyticsUiState(todayDate = _currentDate.value))
     val analyticsState: StateFlow<AnalyticsUiState> = _analyticsState.asStateFlow()
     @Volatile private var isSeedingSampleData = false
+
+    private data class TodayTrackerSignal(
+        val isActivelyPlaying: Boolean,
+        val trackTitle: String,
+        val artist: String,
+        val album: String,
+        val currentGenre: String,
+        val artworkUrl: String?,
+        val sessionId: Long?,
+    )
+
+    private val todayTrackerSignal: Flow<TodayTrackerSignal> =
+        engine.uiState
+            .map { state ->
+                TodayTrackerSignal(
+                    isActivelyPlaying = state.isActivelyPlaying,
+                    trackTitle = state.trackTitle,
+                    artist = state.artist,
+                    album = state.album,
+                    currentGenre = state.currentGenre,
+                    artworkUrl = state.artworkUrl,
+                    sessionId = engine.getCurrentDbSessionId(),
+                )
+            }
+            .distinctUntilChanged()
 
     init {
         viewModelScope.launch {
@@ -209,6 +236,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             _currentDate.collect { date ->
+                _analyticsState.value = _analyticsState.value.copy(todayDate = date)
                 if (!_yearPinnedByUser.value) {
                     _selectedYear.value = date.substringBefore('-').toInt()
                 }
@@ -231,7 +259,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun observeTracker() {
         viewModelScope.launch {
             engine.uiState.collect { trackerState ->
-                val liveSeconds = engine.getCurrentSessionSecondsForDate(currentDate())
+                val today = currentDate()
+                if (_currentDate.value != today) {
+                    _currentDate.value = today
+                }
+                val liveSeconds = engine.getCurrentSessionSecondsForDate(today)
+                val activeKey =
+                    if (trackerState.isActivelyPlaying) {
+                        normalizedTrackKey(trackerState.trackTitle, trackerState.artist)
+                    } else null
                 _analyticsState.value =
                     _analyticsState.value.let { state ->
                         state.copy(
@@ -239,7 +275,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             todayTrackFeed =
                                 if (state.selectedTab == TrackerTab.DAILY) {
                                     state.todayTrackFeed.map { item ->
-                                        if (item.isActivelyPlaying) {
+                                        if (
+                                            item.isActivelyPlaying &&
+                                                activeKey != null &&
+                                                normalizedTrackKey(item.title, item.artist) ==
+                                                    activeKey
+                                        ) {
                                             item.copy(
                                                 durationSeconds =
                                                     item.pastDurationSeconds + liveSeconds
@@ -270,8 +311,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun todaySurface(): Flow<() -> Unit> = _currentDate.flatMapLatest { today ->
-        repository.getSessionsOverlappingRange(today, today, parseDate(today).time).map { sessions
-            ->
+        combine(
+            repository.getSessionsOverlappingRange(today, today, parseDate(today).time),
+            todayTrackerSignal,
+        ) { sessions, _ ->
             val feed = buildTodayFeed(today, sessions, engine.uiState.value)
             val update: () -> Unit = {
                 _analyticsState.value = _analyticsState.value.copy(todayTrackFeed = feed)
@@ -313,21 +356,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ) { stats, tracks ->
                     val days = buildHistoryDays(bounds, stats)
                     val update: () -> Unit = {
-                        _analyticsState.value =
-                            _analyticsState.value.copy(
-                                past7Days = days,
-                                weekAverageMinutes =
-                                    if (days.isEmpty()) 0
-                                    else (days.sumOf { it.seconds } / 60L / days.size).toInt(),
-                                historyRange = selection.range,
-                                selectedHistoryDate = selection.date,
-                                selectedDayTracks =
-                                    if (selection.date != null) tracks else emptyList(),
-                                historyTracks = tracks,
-                                historyQuery = selection.query,
-                                historySort = selection.sort,
-                                historyTrackLimit = selection.limit,
-                            )
+                        if (selection.query == _historyQuery.value) {
+                            _analyticsState.value =
+                                _analyticsState.value.copy(
+                                    past7Days = days,
+                                    weekAverageMinutes =
+                                        if (days.isEmpty()) 0
+                                        else (days.sumOf { it.seconds } / 60L / days.size).toInt(),
+                                    historyRange = selection.range,
+                                    selectedHistoryDate = selection.date,
+                                    selectedDayTracks =
+                                        if (selection.date != null) tracks else emptyList(),
+                                    historyTracks = tracks,
+                                    historySort = selection.sort,
+                                    historyTrackLimit = selection.limit,
+                                )
+                        }
                     }
                     update
                 }
@@ -379,11 +423,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             corrections,
                             genre,
                             bounds,
-                            queryBoundaryTrackAggregates(corrections, bounds),
+                            queryBoundaryTrackAggregates(corrections, bounds, search, rows),
                             sort,
-                            limit,
+                            limit + corrections.size,
                         )
                         .map(::mapTrackAggregate)
+                        .let { GenrePeriodAdjustments.mergeUniqueTracks(it, sort, limit) }
                 }
         }
 
@@ -392,31 +437,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             repository.getListeningArtists(bounds.startDate, bounds.endDate),
             boundarySessions(bounds),
         ) { rows, sessions ->
-            val artists = rows.associateBy { it.artist.lowercase(Locale.ROOT) }.toMutableMap()
-            sessions
-                .groupBy { cleanArtist(it.session.artist).lowercase(Locale.ROOT) }
-                .forEach { (key, contributions) ->
-                    val first = contributions.first().session
-                    val base =
-                        artists[key] ?: ArtistAggregateRow(cleanArtist(first.artist), 0L, 0, 0)
-                    val secondsDelta = contributions.sumOf {
-                        it.seconds -
-                            if (it.session.date in bounds) it.session.durationSeconds else 0L
-                    }
-                    val playsDelta = contributions.sumOf {
-                        (if (it.seconds > 0L) it.session.playCount else 0) -
-                            (if (it.session.date in bounds) it.session.playCount else 0)
-                    }
-                    artists[key] =
-                        base.copy(
-                            totalSeconds = (base.totalSeconds + secondsDelta).coerceAtLeast(0L),
-                            playCount = (base.playCount + playsDelta).coerceAtLeast(0),
-                        )
-                }
-            artists.values
-                .filter { it.totalSeconds > 0L }
-                .sortedByDescending { it.totalSeconds }
-                .take(5)
+            GenrePeriodAdjustments.adjustArtistAggregates(rows, sessions, bounds, limit = 5)
         }
 
     private fun insightsSurface(): Flow<() -> Unit> =
@@ -508,7 +529,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 .mapLatest { rows ->
                                     val tracks =
                                         if (scope == GenreScope.ALL_TIME) {
-                                            rows.map(::mapTrackAggregate)
+                                            GenrePeriodAdjustments.mergeUniqueTracks(
+                                                rows.map(::mapTrackAggregate),
+                                                sort = "TIME",
+                                                limit = GenrePeriodAdjustments.TRACK_LIMIT,
+                                            )
                                         } else {
                                             val trackBases =
                                                 queryBoundaryTrackAggregates(
@@ -521,8 +546,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                                     genre,
                                                     bounds,
                                                     trackBases,
+                                                    limit = limit,
                                                 )
                                                 .map(::mapTrackAggregate)
+                                                .let {
+                                                    GenrePeriodAdjustments.mergeUniqueTracks(
+                                                        it,
+                                                        sort = "TIME",
+                                                        limit = GenrePeriodAdjustments.TRACK_LIMIT,
+                                                    )
+                                                }
                                         }
                                     genre to tracks
                                 }
@@ -586,7 +619,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val sessions = rawSessions.filter {
             !YouTubeHelper.isYouTubeVideoPackage(it.sourcePackage) &&
                 !engine.isPlaceholderTitle(it.title) &&
-                (PlaybackSessionDurations.durationForDate(it, date) >= 5L ||
+                ((it.durationSeconds >= 5L &&
+                    PlaybackSessionDurations.durationForDate(it, date) > 0L) ||
                     it.id == engine.getCurrentDbSessionId())
         }
         val grouped =
@@ -602,18 +636,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                         trackerState.trackTitle,
                                         trackerState.artist,
                                     ))
+                    val bestTitle =
+                        group.firstNotNullOfOrNull { it.title?.trim()?.takeIf(String::isNotBlank) }
+                            ?: "Unknown track"
+                    val bestArtist =
+                        group
+                            .map { cleanArtist(it.artist) }
+                            .firstOrNull { !it.equals("Unknown artist", ignoreCase = true) }
+                            ?: if (current) cleanArtist(trackerState.artist) else "Unknown artist"
+                    val bestAlbum =
+                        group.firstNotNullOfOrNull {
+                            it.album
+                                ?.trim()
+                                ?.takeIf { album ->
+                                    album.isNotBlank() &&
+                                        !album.equals("YouTube Music", ignoreCase = true)
+                                }
+                        }
+                            ?: group.firstNotNullOfOrNull { it.album?.takeIf(String::isNotBlank) }
+                            ?: if (current) trackerState.album.takeIf(String::isNotBlank) else null
                     val pastSeconds =
                         group
                             .filter { it.id != engine.getCurrentDbSessionId() }
                             .sumOf { PlaybackSessionDurations.durationForDate(it, date) }
                     TodayTrackFeedItem(
                         id = first.id,
-                        title = first.title ?: "Unknown track",
-                        artist = cleanArtist(first.artist),
-                        album = first.album,
+                        title = bestTitle,
+                        artist = bestArtist,
+                        album = bestAlbum,
                         genre =
                             group.firstNotNullOfOrNull { it.genre?.takeIf(String::isNotBlank) }
-                                ?: GenreClassifier.classify(first.artist, first.title, first.album),
+                                ?: GenreClassifier.classify(bestArtist, bestTitle, bestAlbum),
                         artworkUrl =
                             group.firstNotNullOfOrNull { it.artworkUrl?.takeIf(String::isNotBlank) }
                                 ?: if (current) trackerState.artworkUrl else null,
@@ -669,25 +722,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): List<DayChartItem> {
         val byDate = stats.associateBy { it.date }
         val dayLabel = SimpleDateFormat("EEE", Locale.getDefault())
-        val calendar = Calendar.getInstance().apply { time = parseDate(bounds.startDate) }
-        val end = parseDate(bounds.endDate)
-        return buildList {
-            while (!calendar.time.after(end)) {
-                val date = formatDate(calendar.time)
+        val calendar = Calendar.getInstance()
+        return GenrePeriodAdjustments.historyDates(bounds)
+            .map { date ->
+                val parsed = parseDate(date)
+                calendar.time = parsed
                 val seconds = byDate[date]?.totalPlayTimeSeconds ?: 0L
-                add(
-                    DayChartItem(
-                        date,
-                        dayLabel.format(calendar.time),
-                        calendar.get(Calendar.DAY_OF_MONTH),
-                        seconds,
-                        (seconds / 60L).toInt(),
-                        date == bounds.endDate,
-                    )
+                DayChartItem(
+                    date,
+                    dayLabel.format(parsed),
+                    calendar.get(Calendar.DAY_OF_MONTH),
+                    seconds,
+                    (seconds / 60L).toInt(),
+                    date == bounds.endDate,
                 )
-                calendar.add(Calendar.DAY_OF_YEAR, 1)
             }
-        }
             .asReversed()
     }
 
@@ -699,7 +748,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .filter {
                 !YouTubeHelper.isYouTubeVideoPackage(it.sourcePackage) &&
                     !engine.isPlaceholderTitle(it.title) &&
-                    PlaybackSessionDurations.durationForDate(it, date) >= 5L
+                    it.durationSeconds >= 5L &&
+                    PlaybackSessionDurations.durationForDate(it, date) > 0L
             }
             .groupBy { normalizedTrackKey(it.title, it.artist) }
             .map { (_, sessions) ->
@@ -847,21 +897,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun queryBoundaryTrackAggregates(
         sessions: List<ScopedGenreSession>,
         bounds: DateBounds,
+        search: String = "",
+        filteredRows: List<TrackAggregateRow> = emptyList(),
     ): Map<GenreTrackKey, TrackAggregateRow?> {
+        val filteredByKey =
+            if (search.isEmpty()) emptyMap()
+            else
+                filteredRows.associateBy {
+                    GenrePeriodAdjustments.trackKey(it.genre, it.title, it.artist)
+                }
         val trackBases = mutableMapOf<GenreTrackKey, TrackAggregateRow?>()
         for (contribution in sessions) {
             val session = contribution.session
             val key =
                 GenrePeriodAdjustments.trackKey(contribution.genre, session.title, session.artist)
             if (!trackBases.containsKey(key)) {
+                val matchesTitleOrArtist =
+                    search.isEmpty() ||
+                        "${session.title.orEmpty()} ${session.artist.orEmpty()}"
+                            .lowercase(Locale.ROOT)
+                            .contains(search)
                 trackBases[key] =
-                    repository.getTrackAggregateForGenre(
-                        bounds.startDate,
-                        bounds.endDate,
-                        contribution.genre,
-                        session.title,
-                        session.artist,
-                    )
+                    if (matchesTitleOrArtist) {
+                        repository.getTrackAggregateForGenre(
+                            bounds.startDate,
+                            bounds.endDate,
+                            contribution.genre,
+                            session.title,
+                            session.artist,
+                        )
+                    } else {
+                        filteredByKey[key]
+                    }
             }
         }
         return trackBases
@@ -882,14 +949,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun normalizedTrackKey(title: String?, artist: String?) =
         "${engine.normalizeTrackTitle(title)}|${engine.normalizeArtistName(artist)}"
 
-    private fun cleanArtist(artist: String?): String =
-        artist
-            .orEmpty()
-            .replace("• YouTube Music", "", ignoreCase = true)
-            .replace("• YouTube", "", ignoreCase = true)
-            .replace("• Spotify", "", ignoreCase = true)
-            .trim()
-            .ifBlank { "Unknown artist" }
+    private fun cleanArtist(artist: String?): String = GenrePeriodAdjustments.cleanArtistName(artist)
 
     private fun dateFormatter() = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
@@ -991,6 +1051,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshTrackingState() {
+        val today = currentDate()
+        if (_currentDate.value != today) {
+            _currentDate.value = today
+        }
         engine.scanActiveMediaSessions()
     }
 

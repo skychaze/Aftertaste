@@ -9,6 +9,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -46,46 +47,48 @@ fun LikedMusicSection(tracks: List<LikedTrackEntity>, onUnlike: (LikedTrackEntit
             )
         }
         tracks.forEach { track ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    Modifier.weight(1f)
-                        .clickable(
-                            role = Role.Button,
-                            onClickLabel = "Open ${track.title} in YouTube Music",
-                        ) {
-                            openTrackInYouTubeMusic(context, track.title, track.artist)
+            key(track.trackKey) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        Modifier.weight(1f)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Open ${track.title} in YouTube Music",
+                            ) {
+                                openTrackInYouTubeMusic(context, track.title, track.artist)
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        TrackArtwork(track.title, track.artist, track.artworkUrl, Modifier.size(56.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                track.title,
+                                color = BentoTextPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                track.artist,
+                                color = BentoTextSecondary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    TrackArtwork(track.title, track.artist, track.artworkUrl, Modifier.size(56.dp))
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            track.title,
-                            color = BentoTextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            track.artist,
-                            color = BentoTextSecondary,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                        Icon(
+                            Icons.AutoMirrored.Filled.OpenInNew,
+                            null,
+                            tint = BentoPrimary,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
-                    Icon(
-                        Icons.AutoMirrored.Filled.OpenInNew,
-                        null,
-                        tint = BentoPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                IconButton(onClick = { onUnlike(track) }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Filled.Favorite, "Unlike ${track.title}", tint = BentoPrimary)
+                    IconButton(onClick = { onUnlike(track) }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.Filled.Favorite, "Unlike ${track.title}", tint = BentoPrimary)
+                    }
                 }
             }
         }

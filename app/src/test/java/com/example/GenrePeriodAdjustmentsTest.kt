@@ -1,11 +1,14 @@
 package com.example
 
+import com.example.data.ArtistAggregateRow
 import com.example.data.GenreAggregateRow
 import com.example.data.PlaybackSessionEntity
 import com.example.data.TrackAggregateRow
 import com.example.ui.DateBounds
 import com.example.ui.GenrePeriodAdjustments
 import com.example.ui.ScopedGenreSession
+import com.example.ui.UniqueTrackItem
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,6 +91,104 @@ class GenrePeriodAdjustmentsTest {
         assertEquals(100, adjusted.size)
         assertFalse(adjusted.any { it.title == "Song 99" })
         assertTrue(adjusted.any { it.title == "Song 100" })
+    }
+
+    @Test
+    fun `zero-second boundary session does not advance lastPlayedTimestamp`() {
+        val boundary = session("Song", "Pop", "2026-09-30", 10L).copy(startTime = 9_999L)
+        val baseTrack = track("Song", "Pop", 100L).copy(lastPlayedTimestamp = 5_000L)
+        val key = GenrePeriodAdjustments.trackKey("Pop", boundary.title, boundary.artist)
+
+        val adjusted = GenrePeriodAdjustments.adjustGenreTracks(
+            baseRows = listOf(baseTrack),
+            sessions = listOf(ScopedGenreSession(boundary, "Pop", seconds = 0L)),
+            genre = "Pop",
+            bounds = bounds,
+            baseTracks = mapOf(key to baseTrack)
+        )
+
+        assertEquals(1, adjusted.size)
+        assertEquals(90L, adjusted.single().totalSeconds)
+        assertEquals(5_000L, adjusted.single().lastPlayedTimestamp)
+    }
+
+    @Test
+    fun `mergeUniqueTracks combines duplicate cleaned tracks and preserves metadata`() {
+        val merged = GenrePeriodAdjustments.mergeUniqueTracks(
+            tracks = listOf(
+                UniqueTrackItem(
+                    title = "Blinding Lights",
+                    artist = "The Weeknd",
+                    album = null,
+                    genre = "Pop",
+                    artworkUrl = null,
+                    totalSeconds = 120L,
+                    playCount = 1,
+                    lastPlayedTimestamp = 1_000L
+                ),
+                UniqueTrackItem(
+                    title = "blinding lights ",
+                    artist = "the weeknd",
+                    album = "After Hours",
+                    genre = "Pop",
+                    artworkUrl = "https://example.com/art.jpg",
+                    totalSeconds = 180L,
+                    playCount = 2,
+                    lastPlayedTimestamp = 2_000L
+                )
+            ),
+            sort = "TIME",
+            limit = 50
+        )
+
+        assertEquals(1, merged.size)
+        assertEquals(300L, merged.single().totalSeconds)
+        assertEquals(3, merged.single().playCount)
+        assertEquals("After Hours", merged.single().album)
+        assertEquals("https://example.com/art.jpg", merged.single().artworkUrl)
+        assertEquals(2_000L, merged.single().lastPlayedTimestamp)
+    }
+
+    @Test
+    fun `adjustArtistAggregates cleans artist names merges variants and subtracts outgoing sessions`() {
+        val outgoing = session("Song", "Pop", "2026-09-30", 40L).copy(artist = "The Weeknd • YouTube Music")
+        val rows = listOf(
+            ArtistAggregateRow("The Weeknd", 100L, 2, 1),
+            ArtistAggregateRow("The Weeknd • YouTube Music", 40L, 1, 1)
+        )
+
+        val adjusted = GenrePeriodAdjustments.adjustArtistAggregates(
+            rows = rows,
+            sessions = listOf(ScopedGenreSession(outgoing, "Pop", seconds = 0L)),
+            bounds = bounds
+        )
+
+        assertEquals(1, adjusted.size)
+        assertEquals("The Weeknd", adjusted.single().artist)
+        assertEquals(100L, adjusted.single().totalSeconds)
+        assertEquals(2, adjusted.single().playCount)
+    }
+
+    @Test
+    fun `historyDates keeps end date across midnight DST spring-forward`() {
+        val havana = TimeZone.getTimeZone("America/Havana")
+        val dates = GenrePeriodAdjustments.historyDates(
+            bounds = DateBounds("2026-03-08", "2026-03-14"),
+            timeZone = havana
+        )
+
+        assertEquals(
+            listOf(
+                "2026-03-08",
+                "2026-03-09",
+                "2026-03-10",
+                "2026-03-11",
+                "2026-03-12",
+                "2026-03-13",
+                "2026-03-14"
+            ),
+            dates
+        )
     }
 
     private fun session(title: String, genre: String, date: String, duration: Long) = PlaybackSessionEntity(

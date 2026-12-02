@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
+   Data extraction rules for devices running API 31 and above.
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
    for details.
 -->
@@ -7,8 +7,14 @@
     <cloud-backup>
         <!-- Download ids and file names do not survive a restore; never back them up. -->
         <exclude domain="sharedpref" path="app_update_download.xml"/>
+        <!-- Downloaded APKs are large and stale across restores; exclude the updates directory. -->
+        <exclude domain="external" path="updates"/>
+        <!-- Cached album artwork can grow large and is re-fetchable; exclude the artworks directory. -->
+        <exclude domain="file" path="artworks"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="app_update_download.xml"/>
+        <exclude domain="external" path="updates"/>
+        <exclude domain="file" path="artworks"/>
     </device-transfer>
 </data-extraction-rules>

@@ -1,5 +1,6 @@
 package com.example.update
 
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -145,6 +146,35 @@ class ReleaseParserTest {
                 releasePayload(tag = "v1.3.0", assets = listOf(asset("aftertaste-v1.3.0-42.apk", "https://objects.githubusercontent.com/x.apk")))
             ) != null
         )
+        assertTrue(
+            ReleaseParser.parseLatestRelease(
+                releasePayload(tag = "v1.3.0", assets = listOf(asset("aftertaste-v1.3.0-42.apk", "https://release-assets.githubusercontent.com/x.apk")))
+            ) != null
+        )
+    }
+
+    @Test
+    fun `trusted url and digest parsing are independent of default locale`() {
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            val release = ReleaseParser.parseLatestRelease(
+                releasePayload(
+                    tag = "v1.3.0",
+                    assets = listOf(
+                        asset(
+                            name = "aftertaste-v1.3.0-42.apk",
+                            url = "HTTPS://GITHUB.COM/skychaze/Aftertaste/releases/download/v1.3.0/aftertaste-v1.3.0-42.apk",
+                            digest = "sha256:5F46E8B97BDE239EC558109DE4174F782E38A381A4A977266362ECC86B0658DC"
+                        )
+                    )
+                )
+            )
+            assertEquals("1.3.0", release?.versionName)
+            assertEquals("5f46e8b97bde239ec558109de4174f782e38a381a4a977266362ecc86b0658dc", release?.sha256)
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test
@@ -182,6 +212,20 @@ class ReleaseParserTest {
         assertEquals(0, ReleaseParser.compareVersionNames("1.2", "1.2.0"))
         assertEquals(0, ReleaseParser.compareVersionNames("1.0.0-manual.5", "1.0.0"))
         assertTrue(ReleaseParser.compareVersionNames("2.0", "10.0") < 0)
+        assertTrue(ReleaseParser.compareVersionNames("v1.2.1", "1.2.0") > 0)
+        assertEquals(0, ReleaseParser.compareVersionNames("V1.2.1", "1.2.1"))
+        assertTrue(
+            ReleaseParser.compareVersionNames(
+                "1.9999999999999999999999999.0",
+                "1.2.0"
+            ) > 0
+        )
+        assertTrue(
+            ReleaseParser.compareVersionNames(
+                "1.9999999999999999999999999.0",
+                "1.9999999999999999999999998.0"
+            ) > 0
+        )
     }
 
     @Test

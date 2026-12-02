@@ -47,6 +47,14 @@ fun TrackArtwork(
     color: Color = BentoHeroContainer,
 ) {
     val context = LocalContext.current
+    val animationsEnabled =
+        remember(context) {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        }
     val resolved by
         produceState<String?>(null, title, artist, artworkUrl) {
             value =
@@ -60,22 +68,15 @@ fun TrackArtwork(
     ) {
         RecordMark(Modifier.fillMaxSize().padding(10.dp), BentoPrimary.copy(alpha = 0.75f))
         resolved?.let { path ->
-            AsyncImage(
-                model =
+            val imageRequest =
+                remember(context, path, animationsEnabled) {
                     ImageRequest.Builder(context)
                         .data(path)
-                        .crossfade(
-                            if (
-                                Settings.Global.getFloat(
-                                    context.contentResolver,
-                                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                                    1f,
-                                ) > 0f
-                            )
-                                180
-                            else 0
-                        )
-                        .build(),
+                        .crossfade(if (animationsEnabled) 180 else 0)
+                        .build()
+                }
+            AsyncImage(
+                model = imageRequest,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -133,37 +134,43 @@ fun TrackRanking(
     onTrackLiked: ((UniqueTrackItem, Boolean) -> Unit)? = null,
 ) {
     var selected by remember { mutableStateOf<UniqueTrackItem?>(null) }
+    val likedKeys = remember(likedTracks) { likedTracks.mapTo(hashSetOf()) { it.trackKey } }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ProposalSectionHead(title, "${tracks.size} songs")
         Text(helper, color = BentoTextSecondary, fontSize = 13.sp)
         tracks.forEachIndexed { index, track ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    "${index + 1}",
-                    fontSize = 14.sp,
-                    color = BentoTextSecondary,
-                    modifier = Modifier.width(20.dp),
-                )
-                SlimTrackRow(
-                    track.title,
-                    track.artist,
-                    listeningDuration(track.totalSeconds),
-                    playLabel(track.playCount),
-                    artworkUrl = track.artworkUrl,
-                    onClick = { selected = track },
-                    isLiked = likedTracks.any { it.trackKey == GenreTags.trackKey(track.artist, track.title) },
-                    onLikeChanged = onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
-                )
+            key("${track.title}|${track.artist}|${track.genre}|$index") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "${index + 1}",
+                        fontSize = 14.sp,
+                        color = BentoTextSecondary,
+                        modifier = Modifier.width(20.dp),
+                    )
+                    SlimTrackRow(
+                        track.title,
+                        track.artist,
+                        listeningDuration(track.totalSeconds),
+                        playLabel(track.playCount),
+                        artworkUrl = track.artworkUrl,
+                        onClick = { selected = track },
+                        isLiked =
+                            GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } ==
+                                true,
+                        onLikeChanged =
+                            onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
+                    )
+                }
             }
         }
     }
     selected?.let { track ->
         TrackDetailsDialog(
             track, { selected = null }, onEditGenre, existingGenres,
-            isLiked = likedTracks.any { it.trackKey == GenreTags.trackKey(track.artist, track.title) },
+            isLiked = GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } == true,
             onLikeChanged = onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
         )
     }
@@ -175,44 +182,46 @@ fun ArtistRanking(artists: List<ArtistAggregateRow>) {
         ProposalSectionHead("Your favourite artists", "By listening time")
         val maximum = artists.maxOfOrNull { it.totalSeconds }?.coerceAtLeast(1L) ?: 1L
         artists.forEachIndexed { index, artist ->
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        Modifier.size(40.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (index % 2 == 0) Color(0xFFCFDFD6) else Color(0xFFF9D6C0)
-                            ),
-                        contentAlignment = Alignment.Center,
+            key("${artist.artist}|$index") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
+                        Box(
+                            Modifier.size(40.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (index % 2 == 0) Color(0xFFCFDFD6) else Color(0xFFF9D6C0)
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                artist.artist.take(1).uppercase(Locale.getDefault()),
+                                color = BentoTextPrimary,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                         Text(
-                            artist.artist.take(1).uppercase(Locale.getDefault()),
+                            artist.artist,
+                            Modifier.weight(1f),
+                            fontSize = 16.sp,
                             color = BentoTextPrimary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            TimeFormatUtils.formatCompactDuration(artist.totalSeconds),
+                            fontSize = 13.sp,
+                            color = BentoTextSecondary,
                         )
                     }
-                    Text(
-                        artist.artist,
-                        Modifier.weight(1f),
-                        fontSize = 16.sp,
-                        color = BentoTextPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        TimeFormatUtils.formatCompactDuration(artist.totalSeconds),
-                        fontSize = 13.sp,
-                        color = BentoTextSecondary,
+                    ProposalProgressBar(
+                        artist.totalSeconds.toFloat() / maximum,
+                        height = 4.dp,
+                        color = if (index % 2 == 0) Color(0xFF197A72) else Color(0xFFAA5D39),
                     )
                 }
-                ProposalProgressBar(
-                    artist.totalSeconds.toFloat() / maximum,
-                    height = 4.dp,
-                    color = if (index % 2 == 0) Color(0xFF197A72) else Color(0xFFAA5D39),
-                )
             }
         }
     }
@@ -230,8 +239,16 @@ fun TrackDetailsDialog(
 ) {
     val context = LocalContext.current
     var editing by remember(track) { mutableStateOf(false) }
-    var genre by remember(track) { mutableStateOf(track.genre) }
+    var genre by remember(track) {
+        mutableStateOf(if (track.genre.equals("Other", ignoreCase = true)) "" else track.genre)
+    }
+    var pickedExistingGenre by remember(track) { mutableStateOf<String?>(null) }
     var genresExpanded by remember(track) { mutableStateOf(false) }
+    val locale = Locale.getDefault()
+    val lastPlayedText =
+        remember(track.lastPlayedTimestamp, locale) {
+            "Last played ${SimpleDateFormat("d MMM yyyy, HH:mm", locale).format(Date(track.lastPlayedTimestamp))}"
+        }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BentoBackground) {
         Column(
             Modifier.fillMaxWidth()
@@ -293,12 +310,13 @@ fun TrackDetailsDialog(
                 }
             }
             Text(
-                "Last played ${SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(Date(track.lastPlayedTimestamp))}",
+                lastPlayedText,
                 fontSize = 13.sp,
                 color = BentoTextSecondary,
             )
             Text(
-                if (track.genre == "Other") "Genre not yet classified" else track.genre,
+                if (track.genre.equals("Other", ignoreCase = true)) "Genre not yet classified"
+                else track.genre,
                 color = BentoPrimary,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -311,7 +329,9 @@ fun TrackDetailsDialog(
                             onExpandedChange = { genresExpanded = it },
                         ) {
                             OutlinedTextField(
-                                value = "Choose an existing genre",
+                                value =
+                                    pickedExistingGenre?.takeIf { it == genre }
+                                        ?: "Choose an existing genre",
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("Existing genres") },
@@ -327,6 +347,7 @@ fun TrackDetailsDialog(
                                         text = { Text(existing) },
                                         onClick = {
                                             genre = existing
+                                            pickedExistingGenre = existing
                                             genresExpanded = false
                                         },
                                     )
