@@ -27,8 +27,10 @@ import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Equalizer
 import androidx.compose.material.icons.outlined.Headphones
@@ -68,15 +70,11 @@ import com.example.ui.components.PermissionBanner
 import com.example.ui.components.RecordMark
 import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.components.YearlyAnalyticsView
+import com.example.ui.components.WrappedAmbientBackdrop
+import com.example.ui.components.frostedGlass
 import com.example.ui.components.historyTrackItems
 import com.example.ui.components.isPlaceholderTrack
-import com.example.ui.theme.BentoPrimary
-import com.example.ui.theme.BentoTextPrimary
-import com.example.ui.theme.BentoTextSecondary
-import com.example.ui.theme.JournalBackground
-import com.example.ui.theme.JournalNavigation
-import com.example.ui.theme.JournalNavigationMuted
-import com.example.ui.theme.JournalPeach
+import com.example.ui.theme.WrappedTheme
 import com.example.update.AppUpdateManager
 
 @Composable
@@ -100,78 +98,86 @@ fun MusicTrackerScreen(
                 }
             }
         }
+    val colors = WrappedTheme.colors
     var showInfoDialog by rememberSaveable { mutableStateOf(false) }
     var showUpdateDialog by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize().background(JournalBackground),
-        containerColor = Color.Transparent,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            Column {
-                if (
-                    state.selectedTab != TrackerTab.DAILY &&
-                        state.trackerState.playbackControls.canPlayPause &&
-                        !state.trackerState.isPlaceholderTrack()
-                ) {
-                    MiniPlaybackBar(
-                        state.trackerState,
-                        viewModel::sendPlaybackCommand,
-                        { viewModel.selectTab(TrackerTab.DAILY) },
-                    )
-                }
-                NavigationBar(
-                    containerColor = JournalNavigation,
-                    modifier = Modifier.clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
-                ) {
-                    TrackerTab.entries.forEach { tab ->
-                        val selected = state.selectedTab == tab
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { viewModel.selectTab(tab) },
-                            icon = {
-                                Icon(
-                                    imageVector =
-                                        when (tab) {
-                                            TrackerTab.DAILY ->
-                                                if (selected) Icons.Filled.Headphones
-                                                else Icons.Outlined.Headphones
-                                            TrackerTab.HISTORY ->
-                                                if (selected) Icons.AutoMirrored.Filled.QueueMusic
-                                                else Icons.AutoMirrored.Outlined.QueueMusic
-                                            TrackerTab.INSIGHTS ->
-                                                if (selected) Icons.Filled.Equalizer
-                                                else Icons.Outlined.Equalizer
-                                            TrackerTab.GENRES ->
-                                                if (selected) Icons.Filled.Album
-                                                else Icons.Outlined.Album
-                                        },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(26.dp),
-                                )
-                            },
-                            label = {
-                                Text(
-                                    tab.label,
-                                    fontSize = 12.sp,
-                                    fontWeight =
-                                        if (selected) FontWeight.Bold else FontWeight.Medium,
-                                )
-                            },
-                            colors =
-                                NavigationBarItemDefaults.colors(
-                                    selectedIconColor = JournalNavigation,
-                                    selectedTextColor = JournalPeach,
-                                    indicatorColor = JournalPeach,
-                                    unselectedIconColor = JournalNavigationMuted,
-                                    unselectedTextColor = JournalNavigationMuted,
-                                ),
+    Box(modifier = modifier.fillMaxSize()) {
+        WrappedAmbientBackdrop()
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            bottomBar = {
+                Column {
+                    if (
+                        state.selectedTab != TrackerTab.DAILY &&
+                            state.trackerState.playbackControls.canPlayPause &&
+                            !state.trackerState.isPlaceholderTrack()
+                    ) {
+                        MiniPlaybackBar(
+                            state.trackerState,
+                            viewModel::sendPlaybackCommand,
+                            { viewModel.selectTab(TrackerTab.DAILY) },
                         )
                     }
+                    NavigationBar(
+                        containerColor = Color.Transparent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                            .frostedGlass(
+                                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                                elevated = true,
+                            ),
+                    ) {
+                        TrackerTab.entries.forEach { tab ->
+                            val selected = state.selectedTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { viewModel.selectTab(tab) },
+                                icon = {
+                                    Icon(
+                                        imageVector =
+                                            when (tab) {
+                                                TrackerTab.DAILY ->
+                                                    if (selected) Icons.Filled.Headphones
+                                                    else Icons.Outlined.Headphones
+                                                TrackerTab.HISTORY ->
+                                                    if (selected) Icons.AutoMirrored.Filled.QueueMusic
+                                                    else Icons.AutoMirrored.Outlined.QueueMusic
+                                                TrackerTab.INSIGHTS ->
+                                                    if (selected) Icons.Filled.Equalizer
+                                                    else Icons.Outlined.Equalizer
+                                                TrackerTab.GENRES ->
+                                                    if (selected) Icons.Filled.Album
+                                                    else Icons.Outlined.Album
+                                            },
+                                        contentDescription = null,
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                },
+                                label = {
+                                    Text(
+                                        tab.label,
+                                        fontSize = 11.sp,
+                                        fontWeight =
+                                            if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                    )
+                                },
+                                colors =
+                                    NavigationBarItemDefaults.colors(
+                                        selectedIconColor = colors.primary,
+                                        selectedTextColor = colors.primary,
+                                        indicatorColor = colors.navSelectedPill,
+                                        unselectedIconColor = colors.textMuted,
+                                        unselectedTextColor = colors.textMuted,
+                                    ),
+                            )
+                        }
+                    }
                 }
-            }
-        },
-    ) { innerPadding ->
+            },
+        ) { innerPadding ->
         LazyColumn(
             state = scrollStates[state.selectedTab.ordinal],
             modifier =
@@ -196,19 +202,24 @@ fun MusicTrackerScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier =
-                                Modifier.size(35.dp)
+                                Modifier.size(36.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(BentoPrimary),
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.linearGradient(
+                                            listOf(colors.primary, colors.coralAccent)
+                                        )
+                                    ),
                             contentAlignment = Alignment.Center,
                         ) {
-                            RecordMark(Modifier.size(29.dp), Color.White)
+                            RecordMark(Modifier.size(28.dp), Color.White)
                         }
-                        Spacer(Modifier.width(9.dp))
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             "AfterTaste",
-                            color = BentoTextPrimary,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp,
                         )
                     }
                     Row(
@@ -216,17 +227,29 @@ fun MusicTrackerScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         IconButton(
+                            onClick = viewModel::toggleTheme,
+                            modifier =
+                                Modifier.size(48.dp)
+                                    .frostedGlass(shape = RoundedCornerShape(16.dp)),
+                        ) {
+                            Icon(
+                                if (state.isDarkTheme) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                if (state.isDarkTheme) "Switch to light mode" else "Switch to dark mode",
+                                tint = if (state.isDarkTheme) colors.amberAccent else colors.primary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        IconButton(
                             onClick = { showInfoDialog = true },
                             modifier =
                                 Modifier.size(48.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color.White.copy(alpha = 0.7f)),
+                                    .frostedGlass(shape = RoundedCornerShape(16.dp)),
                         ) {
                             Icon(
                                 Icons.AutoMirrored.Outlined.HelpOutline,
                                 "App info",
-                                tint = BentoPrimary,
-                                modifier = Modifier.size(24.dp),
+                                tint = colors.textPrimary,
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                         AppUpdateHeaderAction(
@@ -312,6 +335,9 @@ fun MusicTrackerScreen(
                                                 false,
                                             )
                                         },
+                                        wrappedProfile = state.wrappedTasteProfile,
+                                        genreBackfill = state.genreBackfill,
+                                        onReclassifyUnclassified = viewModel::reclassifyUnclassifiedGenres,
                                     )
                             }
                         }
@@ -321,6 +347,7 @@ fun MusicTrackerScreen(
 
             item(key = "bottom_space") { Spacer(Modifier.fillMaxWidth().height(8.dp)) }
         }
+    }
     }
 
     selectedTrack?.let {
@@ -334,19 +361,20 @@ fun MusicTrackerScreen(
     if (showInfoDialog) {
         AlertDialog(
             onDismissRequest = { showInfoDialog = false },
+            containerColor = colors.sheetSurface,
             title = {
-                Text("How tracking works", color = BentoTextPrimary, fontWeight = FontWeight.Bold)
+                Text("How tracking works", color = colors.textPrimary, fontWeight = FontWeight.Bold)
             },
             text = {
                 Text(
                     "AfterTaste records your listening from music notifications and saves your history on this device. Playback controls connect to your music app. Genres are estimates; tap a song to correct its label.",
-                    color = BentoTextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
             },
             confirmButton = {
                 TextButton(onClick = { showInfoDialog = false }) {
-                    Text("Got it", color = BentoPrimary)
+                    Text("Got it", color = colors.primary, fontWeight = FontWeight.Bold)
                 }
             },
         )

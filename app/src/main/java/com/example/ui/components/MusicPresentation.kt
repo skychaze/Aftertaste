@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -27,6 +28,7 @@ import com.example.R
 import com.example.data.ArtistAggregateRow
 import com.example.data.LikedTrackEntity
 import com.example.tracker.ArtworkResolver
+import com.example.tracker.GenreClassifier
 import com.example.tracker.GenreTags
 import com.example.ui.DateBounds
 import com.example.ui.UniqueTrackItem
@@ -44,9 +46,10 @@ fun TrackArtwork(
     artist: String,
     artworkUrl: String?,
     modifier: Modifier = Modifier,
-    color: Color = BentoHeroContainer,
+    color: Color = WrappedTheme.colors.primary.copy(alpha = 0.22f),
 ) {
     val context = LocalContext.current
+    val colors = WrappedTheme.colors
     val animationsEnabled =
         remember(context) {
             Settings.Global.getFloat(
@@ -63,10 +66,10 @@ fun TrackArtwork(
                 }
         }
     Box(
-        modifier.clip(RoundedCornerShape(12.dp)).background(color),
+        modifier.clip(RoundedCornerShape(14.dp)).background(color),
         contentAlignment = Alignment.Center,
     ) {
-        RecordMark(Modifier.fillMaxSize().padding(10.dp), BentoPrimary.copy(alpha = 0.75f))
+        RecordMark(Modifier.fillMaxSize().padding(10.dp), colors.primary.copy(alpha = 0.85f))
         resolved?.let { path ->
             val imageRequest =
                 remember(context, path, animationsEnabled) {
@@ -86,7 +89,7 @@ fun TrackArtwork(
 }
 
 @Composable
-fun RecordMark(modifier: Modifier = Modifier, color: Color = BentoPrimary) {
+fun RecordMark(modifier: Modifier = Modifier, color: Color = WrappedTheme.colors.primary) {
     Canvas(modifier) {
         val radius = size.minDimension * 0.38f
         drawCircle(color, radius, style = Stroke(size.minDimension * 0.07f))
@@ -109,17 +112,17 @@ fun RecordMark(modifier: Modifier = Modifier, color: Color = BentoPrimary) {
 
 @Composable
 fun JournalEmptyState(title: String, body: String, modifier: Modifier = Modifier) {
+    val colors = WrappedTheme.colors
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .background(BentoHeroContainer.copy(alpha = 0.6f))
+            .frostedGlass(shape = RoundedCornerShape(24.dp), tint = colors.primary)
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        RecordMark(Modifier.size(44.dp))
-        Text(title, color = BentoTextPrimary, fontWeight = FontWeight.Bold, fontSize = 20.sp)
-        Text(body, color = BentoTextSecondary, fontSize = 14.sp, lineHeight = 22.sp)
+        RecordMark(Modifier.size(44.dp), colors.primary)
+        Text(title, color = colors.textPrimary, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
+        Text(body, color = colors.textSecondary, fontSize = 14.sp, lineHeight = 22.sp)
     }
 }
 
@@ -133,36 +136,45 @@ fun TrackRanking(
     likedTracks: List<LikedTrackEntity> = emptyList(),
     onTrackLiked: ((UniqueTrackItem, Boolean) -> Unit)? = null,
 ) {
+    val colors = WrappedTheme.colors
     var selected by remember { mutableStateOf<UniqueTrackItem?>(null) }
     val likedKeys = remember(likedTracks) { likedTracks.mapTo(hashSetOf()) { it.trackKey } }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         ProposalSectionHead(title, "${tracks.size} songs")
-        Text(helper, color = BentoTextSecondary, fontSize = 13.sp)
-        tracks.forEachIndexed { index, track ->
-            key("${track.title}|${track.artist}|${track.genre}|$index") {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Text(
-                        "${index + 1}",
-                        fontSize = 14.sp,
-                        color = BentoTextSecondary,
-                        modifier = Modifier.width(20.dp),
-                    )
-                    SlimTrackRow(
-                        track.title,
-                        track.artist,
-                        listeningDuration(track.totalSeconds),
-                        playLabel(track.playCount),
-                        artworkUrl = track.artworkUrl,
-                        onClick = { selected = track },
-                        isLiked =
-                            GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } ==
-                                true,
-                        onLikeChanged =
-                            onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
-                    )
+        Text(helper, color = colors.textSecondary, fontSize = 13.sp)
+        Column(
+            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            tracks.forEachIndexed { index, track ->
+                key("${track.title}|${track.artist}|${track.genre}|$index") {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "${index + 1}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (index == 0) colors.amberAccent else colors.textMuted,
+                            modifier = Modifier.width(20.dp),
+                        )
+                        SlimTrackRow(
+                            track.title,
+                            track.artist,
+                            listeningDuration(track.totalSeconds),
+                            playLabel(track.playCount),
+                            artworkUrl = track.artworkUrl,
+                            genreTag = track.genre.takeUnless { it.equals("Other", ignoreCase = true) },
+                            genreColor = GenreClassifier.getColorForGenre(track.genre),
+                            onClick = { selected = track },
+                            isLiked =
+                                GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } ==
+                                    true,
+                            onLikeChanged =
+                                onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
+                        )
+                    }
+                    if (index < tracks.lastIndex) ProposalDividerLine()
                 }
             }
         }
@@ -178,49 +190,66 @@ fun TrackRanking(
 
 @Composable
 fun ArtistRanking(artists: List<ArtistAggregateRow>) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    val colors = WrappedTheme.colors
+    val palette = listOf(colors.primary, colors.coralAccent, colors.cyanAccent, colors.amberAccent, colors.liveGreen)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         ProposalSectionHead("Your favourite artists", "By listening time")
         val maximum = artists.maxOfOrNull { it.totalSeconds }?.coerceAtLeast(1L) ?: 1L
-        artists.forEachIndexed { index, artist ->
-            key("${artist.artist}|$index") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            Modifier.size(40.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (index % 2 == 0) Color(0xFFCFDFD6) else Color(0xFFF9D6C0)
-                                ),
-                            contentAlignment = Alignment.Center,
+        Column(
+            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(22.dp)).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            artists.forEachIndexed { index, artist ->
+                key("${artist.artist}|$index") {
+                    val accent = palette[index % palette.size]
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            Box(
+                                Modifier.size(42.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(accent, accent.copy(alpha = 0.55f))
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    artist.artist.take(1).uppercase(Locale.getDefault()),
+                                    color = Color.White,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    artist.artist,
+                                    fontSize = 16.sp,
+                                    color = colors.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    "${artist.playCount} ${if (artist.playCount == 1) "play" else "plays"}",
+                                    fontSize = 12.sp,
+                                    color = colors.textMuted,
+                                )
+                            }
                             Text(
-                                artist.artist.take(1).uppercase(Locale.getDefault()),
-                                color = BentoTextPrimary,
-                                fontSize = 18.sp,
+                                TimeFormatUtils.formatCompactDuration(artist.totalSeconds),
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary,
                             )
                         }
-                        Text(
-                            artist.artist,
-                            Modifier.weight(1f),
-                            fontSize = 16.sp,
-                            color = BentoTextPrimary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Text(
-                            TimeFormatUtils.formatCompactDuration(artist.totalSeconds),
-                            fontSize = 13.sp,
-                            color = BentoTextSecondary,
+                        ProposalProgressBar(
+                            artist.totalSeconds.toFloat() / maximum,
+                            height = 6.dp,
+                            color = accent,
                         )
                     }
-                    ProposalProgressBar(
-                        artist.totalSeconds.toFloat() / maximum,
-                        height = 4.dp,
-                        color = if (index % 2 == 0) Color(0xFF197A72) else Color(0xFFAA5D39),
-                    )
                 }
             }
         }
@@ -238,6 +267,7 @@ fun TrackDetailsDialog(
     onLikeChanged: ((Boolean) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val colors = WrappedTheme.colors
     var editing by remember(track) { mutableStateOf(false) }
     var genre by remember(track) {
         mutableStateOf(if (track.genre.equals("Other", ignoreCase = true)) "" else track.genre)
@@ -249,7 +279,7 @@ fun TrackDetailsDialog(
         remember(track.lastPlayedTimestamp, locale) {
             "Last played ${SimpleDateFormat("d MMM yyyy, HH:mm", locale).format(Date(track.lastPlayedTimestamp))}"
         }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = BentoBackground) {
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.sheetSurface) {
         Column(
             Modifier.fillMaxWidth()
                 .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
@@ -268,10 +298,10 @@ fun TrackDetailsDialog(
                         track.title,
                         fontSize = 22.sp,
                         lineHeight = 29.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = BentoTextPrimary,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = colors.textPrimary,
                     )
-                    Text(track.artist, fontSize = 16.sp, color = BentoTextSecondary)
+                    Text(track.artist, fontSize = 16.sp, color = colors.textSecondary)
                 }
                 Column {
                     IconButton(
@@ -290,36 +320,48 @@ fun TrackDetailsDialog(
             }
             track.album
                 ?.takeIf { it.isNotBlank() && it != "YouTube Music" }
-                ?.let { Text(it, color = BentoTextSecondary, fontSize = 14.sp) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Column {
+                ?.let { Text(it, color = colors.textSecondary, fontSize = 14.sp) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    Modifier.weight(1f).frostedGlass(shape = RoundedCornerShape(18.dp)).padding(14.dp)
+                ) {
                     Text(
                         listeningDuration(track.totalSeconds),
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 24.sp,
+                        fontSize = 22.sp,
+                        color = colors.textPrimary,
                     )
                     Text(
                         "Listening time in this view",
                         fontSize = 12.sp,
-                        color = BentoTextSecondary,
+                        color = colors.textSecondary,
                     )
                 }
-                Column {
-                    Text("${track.playCount}", fontWeight = FontWeight.ExtraBold, fontSize = 24.sp)
-                    Text("Plays in this view", fontSize = 12.sp, color = BentoTextSecondary)
+                Column(
+                    Modifier.weight(1f).frostedGlass(shape = RoundedCornerShape(18.dp)).padding(14.dp)
+                ) {
+                    Text(
+                        "${track.playCount}",
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 22.sp,
+                        color = colors.textPrimary,
+                    )
+                    Text("Plays in this view", fontSize = 12.sp, color = colors.textSecondary)
                 }
             }
             Text(
                 lastPlayedText,
                 fontSize = 13.sp,
-                color = BentoTextSecondary,
+                color = colors.textSecondary,
             )
             Text(
                 if (track.genre.equals("Other", ignoreCase = true)) "Genre not yet classified"
                 else track.genre,
-                color = BentoPrimary,
+                color = GenreClassifier.getColorForGenre(track.genre).takeUnless {
+                    track.genre.equals("Other", ignoreCase = true)
+                } ?: colors.primary,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
             )
             if (onEditGenre != null) {
                 if (editing) {

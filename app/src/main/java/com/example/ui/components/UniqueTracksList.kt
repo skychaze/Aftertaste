@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.LikedTrackEntity
 import com.example.tracker.GenreTags
 import com.example.ui.UniqueTrackItem
-import com.example.ui.theme.BentoTextSecondary
+import com.example.ui.theme.WrappedTheme
 
 @Composable
 fun UniqueTracksListCard(
@@ -47,7 +47,7 @@ fun UniqueTracksListCard(
         if (tracks.isEmpty()) {
             Text(
                 "No tracks recorded for this selection.",
-                color = BentoTextSecondary,
+                color = WrappedTheme.colors.textSecondary,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(vertical = 8.dp),
             )

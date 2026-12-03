@@ -1123,8 +1123,10 @@ class MusicTrackerEngine private constructor(
                 val genreRevision = manualGenreRevision.get()
                 scope.launch {
                     enqueueDbWrite { repository.updateSessionArtist(sid, cleanArtist) }.await()
-                    val resolved = MusicGenreResolver.resolveGenre(cleanArtist, cleanTitle, cleanAlbum, context)
-                    if (isCurrentSession(generation)) {
+                    val metadataGenre = metadataForTrack(cleanTitle, cleanArtist, pkg)
+                        ?.getString(MediaMetadata.METADATA_KEY_GENRE)
+                    val resolved = MusicGenreResolver.resolveGenre(cleanArtist, cleanTitle, cleanAlbum, context, metadataGenre)
+                    if (resolved.isNotBlank()) {
                         val effective = enqueueDbWrite { repository.updateSessionGenre(sid, resolved) }.await()
                         if (isCurrentSession(generation) && manualGenreRevision.get() == genreRevision) {
                             _uiState.update { it.copy(currentGenre = effective) }
@@ -1391,8 +1393,10 @@ class MusicTrackerEngine private constructor(
                 if (latestArtist != artist) {
                     enqueueDbWrite { repository.updateSessionArtist(attachment.sessionId, latestArtist) }.await()
                 }
-                val resolvedGenre = MusicGenreResolver.resolveGenre(latestArtist, title, album, context)
-                if (isCurrentSession(generation) && resolvedGenre.isNotBlank() && resolvedGenre != initialGenre) {
+                val metadataGenre = metadataForTrack(title, latestArtist, pkg)
+                    ?.getString(MediaMetadata.METADATA_KEY_GENRE)
+                val resolvedGenre = MusicGenreResolver.resolveGenre(latestArtist, title, album, context, metadataGenre)
+                if (resolvedGenre.isNotBlank() && resolvedGenre != initialGenre) {
                     val effective = enqueueDbWrite { repository.updateSessionGenre(attachment.sessionId, resolvedGenre) }.await()
                     if (isCurrentSession(generation) && manualGenreRevision.get() == genreRevision) {
                         _uiState.update { it.copy(currentGenre = effective) }
@@ -1597,15 +1601,17 @@ class MusicTrackerEngine private constructor(
                     _uiState.update { it.copy(currentGenre = effective) }
                 }
             }
-            val resolvedGenre = MusicGenreResolver.resolveGenre(artist, title, album, context)
-            if (isCurrentSession(generation) && resolvedGenre.isNotBlank()) {
+            val metadataGenre = metadataForTrack(title, artist, pkg)
+                ?.getString(MediaMetadata.METADATA_KEY_GENRE)
+            val resolvedGenre = MusicGenreResolver.resolveGenre(artist, title, album, context, metadataGenre)
+            if (resolvedGenre.isNotBlank()) {
                 if (sid != null) {
                     val effective = enqueueDbWrite { repository.updateSessionGenre(sid, resolvedGenre) }.await()
                     if (isCurrentSession(generation) && manualGenreRevision.get() == genreRevision) {
                         _uiState.update { it.copy(currentGenre = effective) }
                     }
-                } else {
-                    if (manualGenreRevision.get() == genreRevision) _uiState.update { it.copy(currentGenre = resolvedGenre) }
+                } else if (isCurrentSession(generation) && manualGenreRevision.get() == genreRevision) {
+                    _uiState.update { it.copy(currentGenre = resolvedGenre) }
                 }
             }
             val resolvedArt = ArtworkResolver.resolveArtwork(context, artist, title, directArtUrl)

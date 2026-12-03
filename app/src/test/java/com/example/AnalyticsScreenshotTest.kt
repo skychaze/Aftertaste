@@ -25,6 +25,7 @@ import com.example.ui.components.DailyListeningView
 import com.example.ui.components.GenrePieChartCard
 import com.example.ui.components.WeeklyAnalyticsView
 import com.example.ui.components.WeekdayListeningView
+import com.example.ui.components.WrappedAmbientBackdrop
 import com.example.ui.components.YearlyAnalyticsView
 import com.example.ui.theme.JournalBackground
 import com.example.ui.theme.MyApplicationTheme
@@ -270,6 +271,9 @@ class AnalyticsScreenshotTest {
 @Composable
 private fun AnalyticsScreenshotFrame(content: @Composable () -> Unit) {
     MyApplicationTheme {
-        Box(Modifier.fillMaxSize().background(JournalBackground).padding(20.dp)) { content() }
+        Box(Modifier.fillMaxSize()) {
+            WrappedAmbientBackdrop()
+            Box(Modifier.fillMaxSize().padding(20.dp)) { content() }
+        }
     }
 }

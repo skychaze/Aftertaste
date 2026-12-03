@@ -3,18 +3,20 @@ package com.example.tracker
 import java.net.URLEncoder
 
 internal object ITunesSearchApi {
-    private val artistSplitRegex = Regex("\\s*(?:&|,|\\bfeat\\.?\\s+|\\bfeaturing\\s+)\\s*", RegexOption.IGNORE_CASE)
-
     fun buildSearchUrl(artist: String?, title: String?): String {
-        val query = "${artist?.trim().orEmpty()} ${title?.trim().orEmpty()}".trim()
+        val cleanArtist = GenreTags.primaryArtist(artist)
+        val cleanTitle = GenreTags.sanitizeTitle(title.orEmpty())
+        val query = "$cleanArtist $cleanTitle".trim()
         val encoded = URLEncoder.encode(query, "UTF-8")
-        return "https://itunes.apple.com/search?term=$encoded&entity=song&limit=5"
+        return "https://itunes.apple.com/search?term=$encoded&entity=song&limit=8"
     }
 
-    fun matchesCreditedArtist(credit: String, artist: String): Boolean {
-        val expected = GenreTags.normalize(artist)
-        if (expected.isBlank()) return false
-        if (GenreTags.normalize(credit) == expected) return true
-        return credit.split(artistSplitRegex).any { GenreTags.normalize(it) == expected }
+    fun buildArtistSearchUrl(artist: String?): String {
+        val cleanArtist = GenreTags.primaryArtist(artist)
+        val encoded = URLEncoder.encode(cleanArtist, "UTF-8")
+        return "https://itunes.apple.com/search?term=$encoded&entity=musicArtist&limit=3"
     }
+
+    fun matchesCreditedArtist(credit: String, artist: String): Boolean =
+        GenreTags.artistsMatch(credit, artist)
 }

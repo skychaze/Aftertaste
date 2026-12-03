@@ -19,6 +19,7 @@ import com.example.data.PlaybackSessionEntity
 import com.example.data.TrackAggregateRow
 import com.example.tracker.ArtworkResolver
 import com.example.tracker.GenreClassifier
+import com.example.tracker.MusicGenreResolver
 import com.example.tracker.PlaybackCommand
 import com.example.tracker.TrackerUiState
 import com.example.tracker.YouTubeHelper
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 enum class TrackerTab(val label: String) {
@@ -175,6 +177,9 @@ data class AnalyticsUiState(
     val tasteTracks: List<UniqueTrackItem> = emptyList(),
     val tasteArtists: List<ArtistAggregateRow> = emptyList(),
     val tasteBounds: DateBounds? = null,
+    val wrappedTasteProfile: WrappedTasteProfile = WrappedTasteProfile(),
+    val genreBackfill: GenreBackfillState = GenreBackfillState(),
+    val isDarkTheme: Boolean = true,
     val todayDate: String = "",
 )
 
@@ -187,6 +192,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as YTTrackerApplication
     private val repository = app.repository
     private val engine = app.trackerEngine
+    private val uiPrefs = application.getSharedPreferences(UI_PREFS_NAME, Context.MODE_PRIVATE)
     private val _selectedTab = MutableStateFlow(TrackerTab.DAILY)
     private val _selectedYear = MutableStateFlow(Calendar.getInstance().get(Calendar.YEAR))
     private val _yearPinnedByUser = MutableStateFlow(false)
@@ -198,9 +204,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _historyTrackLimit = MutableStateFlow(50)
     private val _genreScope = MutableStateFlow(GenreScope.MONTH)
     private val _selectedGenre = MutableStateFlow<String?>(null)
-    private val _analyticsState = MutableStateFlow(AnalyticsUiState(todayDate = _currentDate.value))
+    private val _analyticsState = MutableStateFlow(
+        AnalyticsUiState(
+            isDarkTheme = uiPrefs.getBoolean(KEY_DARK_THEME, true),
+            todayDate = _currentDate.value,
+        )
+    )
     val analyticsState: StateFlow<AnalyticsUiState> = _analyticsState.asStateFlow()
     @Volatile private var isSeedingSampleData = false
+    @Volatile private var isBackfillingGenres = false
 
     private data class TodayTrackerSignal(
         val isActivelyPlaying: Boolean,
@@ -507,6 +519,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         repository.getSessionsCrossingRange(rangeStart, rangeEnd)
                     }
                 val analytics = repository.getGenreAggregates(bounds.startDate, bounds.endDate)
+                val previousBounds = previousPeriodBounds(scope, bounds)
+                val previousAnalytics =
+                    if (previousBounds == null) flowOf(emptyList())
+                    else repository.getGenreAggregates(previousBounds.startDate, previousBounds.endDate)
+                val periodSessionsFlow =
+                    if (scope == GenreScope.ALL_TIME) repository.getRecentSessions(400)
+                    else repository.getSessionsOverlappingRange(
+                        bounds.startDate,
+                        bounds.endDate,
+                        parseDate(bounds.startDate).time,
+                    )
                 val selectedTracks = _selectedGenre.flatMapLatest { genre ->
                     if (genre == null) {
                         flowOf(null to emptyList<UniqueTrackItem>())
@@ -568,18 +591,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val selection: Pair<String?, List<UniqueTrackItem>>,
                     val tracks: List<UniqueTrackItem>,
                     val artists: List<ArtistAggregateRow>,
+                    val previousRows: List<GenreAggregateRow>,
+                    val periodSessions: List<PlaybackSessionEntity>,
                 )
                 combine(
-                        analytics,
-                        boundarySessions,
-                        selectedTracks,
-                        scopedTracks(bounds, sort = "PLAYS", limit = 5),
-                        scopedArtists(bounds),
-                    ) { rows, sessions, selection, tracks, artists ->
-                        TasteSurface(rows, sessions, selection, tracks, artists)
+                        combine(
+                            analytics,
+                            boundarySessions,
+                            selectedTracks,
+                            scopedTracks(bounds, sort = "PLAYS", limit = 5),
+                            scopedArtists(bounds),
+                        ) { rows, sessions, selection, tracks, artists ->
+                            TasteSurface(rows, sessions, selection, tracks, artists, emptyList(), emptyList())
+                        },
+                        previousAnalytics,
+                        periodSessionsFlow,
+                    ) { base, prevRows, periodSessions ->
+                        base.copy(previousRows = prevRows, periodSessions = periodSessions)
                     }
                     .mapLatest { surface ->
-                        val (rows, sessions, selection, topTracks, artists) = surface
+                        val (rows, sessions, selection, topTracks, artists, prevRows, periodSessions) = surface
                         val (genre, tracks) = selection
                         val adjustedRows =
                             if (scope == GenreScope.ALL_TIME) rows
@@ -595,6 +626,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         val analyticsState = buildGenreAnalytics(scope, adjustedRows)
+                        val sessionPairs = periodSessions
+                            .filter { it.durationSeconds >= 5L && !engine.isPlaceholderTitle(it.title) }
+                            .map { it.startTime to it.durationSeconds }
+                        val wrappedProfile = WrappedTasteAnalytics.computeProfile(
+                            genreData = analyticsState,
+                            topTracks = topTracks,
+                            topArtists = artists,
+                            previousRows = prevRows,
+                            sessionTimestampsAndDurations = sessionPairs,
+                        )
                         val update: () -> Unit = {
                             _analyticsState.value =
                                 _analyticsState.value.copy(
@@ -605,6 +646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                     tasteTracks = topTracks,
                                     tasteArtists = artists,
                                     tasteBounds = bounds,
+                                    wrappedTasteProfile = wrappedProfile,
                                 )
                         }
                         update
@@ -983,6 +1025,64 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _analyticsState.value = _analyticsState.value.copy(selectedTab = tab)
     }
 
+    fun toggleTheme() {
+        val next = !_analyticsState.value.isDarkTheme
+        uiPrefs.edit().putBoolean(KEY_DARK_THEME, next).apply()
+        _analyticsState.update { it.copy(isDarkTheme = next) }
+    }
+
+    fun reclassifyUnclassifiedGenres() {
+        if (isBackfillingGenres) return
+        isBackfillingGenres = true
+        _analyticsState.update {
+            it.copy(genreBackfill = GenreBackfillState(isRunning = true))
+        }
+        viewModelScope.launch {
+            try {
+                val updated = MusicGenreResolver.backfillUnclassifiedGenres(
+                    context = getApplication(),
+                    repository = repository,
+                ) { processed, total ->
+                    _analyticsState.update {
+                        it.copy(
+                            genreBackfill = GenreBackfillState(
+                                isRunning = true,
+                                processed = processed,
+                                total = total,
+                            )
+                        )
+                    }
+                }
+                _analyticsState.update {
+                    it.copy(
+                        genreBackfill = GenreBackfillState(
+                            isRunning = false,
+                            lastUpdatedCount = updated,
+                        )
+                    )
+                }
+            } finally {
+                isBackfillingGenres = false
+            }
+        }
+    }
+
+    private fun previousPeriodBounds(scope: GenreScope, current: DateBounds): DateBounds? {
+        if (scope == GenreScope.ALL_TIME || current.startDate == "0001-01-01") return null
+        val startMs = parseDate(current.startDate).time
+        val endMs = parseDate(current.endDate).time
+        val spanDays = (((endMs - startMs) / 86_400_000L).toInt() + 1).coerceAtLeast(1)
+        val prevEnd = Calendar.getInstance().apply {
+            timeInMillis = startMs
+            add(Calendar.DAY_OF_YEAR, -1)
+        }
+        val prevStart = Calendar.getInstance().apply {
+            timeInMillis = prevEnd.timeInMillis
+            add(Calendar.DAY_OF_YEAR, -(spanDays - 1))
+        }
+        return DateBounds(formatDate(prevStart.time), formatDate(prevEnd.time))
+    }
+
     fun selectHistoryRange(range: HistoryRange) {
         _historyTrackLimit.value = 50
         _selectedHistoryDate.value = null
@@ -1107,5 +1207,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private companion object {
         const val TAG = "MainViewModel"
         const val YOUTUBE_MUSIC_PACKAGE = "com.google.android.apps.youtube.music"
+        const val UI_PREFS_NAME = "aftertaste_ui_prefs"
+        const val KEY_DARK_THEME = "dark_theme_enabled"
     }
 }
