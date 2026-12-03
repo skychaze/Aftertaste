@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.3.0](https://github.com/skychaze/Aftertaste/compare/v1.2.15...v1.3.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* Spotify Wrapped frosted-glass revamp and multi-source genre engine ([#53](https://github.com/skychaze/Aftertaste/issues/53))
+
+### Features
+
+* Spotify Wrapped frosted-glass revamp and multi-source genre engine ([#53](https://github.com/skychaze/Aftertaste/issues/53)) ([061bd2a](https://github.com/skychaze/Aftertaste/commit/061bd2a22807dcde0625a9bed2af2cc3ae3f763e))
+
 ## [1.2.15](https://github.com/skychaze/Aftertaste/compare/v1.2.14...v1.2.15) (2026-12-02)
 
 
