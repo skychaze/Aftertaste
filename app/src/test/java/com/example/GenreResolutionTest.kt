@@ -325,4 +325,63 @@ class GenreResolutionTest {
             db.close()
         }
     }
+
+    @Test fun titleSanitizationAndFuzzyMatchingHandleYouTubeNoise() {
+        assertEquals("Kesariya", GenreTags.sanitizeTitle("Kesariya (From \"Brahmastra\") [Official Video]"))
+        assertEquals("Blinding Lights", GenreTags.sanitizeTitle("Blinding Lights (Official Audio) - Remastered"))
+        assertTrue(GenreTags.titlesMatch("Kesariya", "Kesariya (From \"Brahmastra\")"))
+        assertTrue(GenreTags.titlesMatch("Blinding Lights", "Blinding Lights (Official Video)"))
+        assertTrue(GenreTags.artistsMatch("Arijit Singh & Pritam", "Pritam, Arijit Singh"))
+        assertTrue(GenreTags.artistsMatch("The Weeknd - Topic", "The Weeknd"))
+        assertEquals("Bollywood", MusicGenreResolver.parseItunesGenre(
+            JSONObject("""{"results":[{"trackName":"Kesariya","artistName":"Pritam & Arijit Singh","primaryGenreName":"Bollywood"}]}"""),
+            "Arijit Singh, Pritam",
+            "Kesariya (From \"Brahmastra\") [Official Video]"
+        ))
+        assertEquals("Pop", MusicGenreResolver.parseItunesArtistGenre(
+            JSONObject("""{"results":[{"artistName":"Taylor Swift","primaryGenreName":"Pop"}]}"""),
+            "Taylor Swift",
+            "Unknown Track"
+        ))
+    }
+
+    @Test fun deezerParsingAndMetadataHintsResolveAccurately() {
+        val searchJson = JSONObject(
+            """{"data":[{"title":"Tum Hi Ho","artist":{"name":"Arijit Singh"},"album":{"id":4242}}]}"""
+        )
+        assertEquals(4242L, com.example.tracker.DeezerSearchApi.findMatchingAlbumId(searchJson, "Arijit Singh, Mithoon", "Tum Hi Ho (Official Video)"))
+        val albumJson = JSONObject("""{"genre_id":132,"genres":{"data":[{"id":81,"name":"Indian"}]}}""")
+        val (genre, fallbackId) = com.example.tracker.DeezerSearchApi.extractAlbumGenre(albumJson, "Tum Hi Ho")
+        assertEquals("Bollywood", genre)
+        assertNull(fallbackId)
+
+        assertEquals("Phonk", MusicGenreResolver.parseMetadataGenre("Drift Phonk", "Murder in My Mind"))
+        assertNull(MusicGenreResolver.parseMetadataGenre("Other", "Song"))
+        assertEquals("Bollywood", GenreClassifier.classify("Arijit Singh", "Some Song", ""))
+        assertEquals("Punjabi", GenreClassifier.classify("Diljit Dosanjh", "Lover", ""))
+        assertEquals("K-Pop", GenreClassifier.classify("NewJeans", "Super Shy", ""))
+    }
+
+    @Test fun backfillUpdatesOnlyUnclassifiedAndPreservesManual() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.musicTrackerDao()
+            val repo = MusicTrackerRepository(dao, db)
+            val s1 = repo.startSession("2026-10-05", 2026, 10, "Song A", "Artist A", null, "Other", null, "com.google.android.apps.youtube.music")
+            val s2 = repo.startSession("2026-10-05", 2026, 10, "Song B", "Artist B", null, "Other", null, "com.google.android.apps.youtube.music")
+            repo.updateSession(s1, 10_000L, 60L, null, true)
+            repo.updateSession(s2, 20_000L, 60L, null, true)
+            repo.setManualGenre("Artist B", "Song B", "Other")
+
+            val unclassified = repo.getUnclassifiedTracksSync()
+            assertEquals(2, unclassified.size)
+            assertEquals(1, repo.updateUnclassifiedSessionsForTrack("Artist A", "Song A", "Pop"))
+            assertEquals(0, repo.updateUnclassifiedSessionsForTrack("Artist B", "Song B", "Pop"))
+            assertEquals("Pop", dao.getSessionById(s1)?.genre)
+            assertEquals("Other", dao.getSessionById(s2)?.genre)
+        } finally {
+            db.close()
+        }
+    }
 }

@@ -1,8 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,14 +40,7 @@ import com.example.tracker.GenreClassifier
 import com.example.tracker.GenreTags
 import com.example.ui.AnalyticsUiState
 import com.example.ui.TodayTrackFeedItem
-import com.example.ui.theme.BentoPrimary
-import com.example.ui.theme.BentoStreakText
-import com.example.ui.theme.BentoTextPrimary
-import com.example.ui.theme.BentoTextSecondary
-import com.example.ui.theme.ProposalLive
-import com.example.ui.theme.ProposalMuted
-import com.example.ui.theme.ProposalPanel
-import com.example.ui.theme.ProposalSub
+import com.example.ui.theme.WrappedTheme
 import com.example.util.TimeFormatUtils
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -63,6 +59,7 @@ fun DailyListeningView(
     dateLabel: String = rememberTodayDateLabel(state.todayDate),
     onEditTrackGenre: ((com.example.ui.UniqueTrackItem, String) -> Unit)? = null,
 ) {
+    val colors = WrappedTheme.colors
     var selectedTrack by remember { mutableStateOf<com.example.ui.UniqueTrackItem?>(null) }
     var isEditingGoal by remember { mutableStateOf(false) }
     val likedKeys =
@@ -77,14 +74,14 @@ fun DailyListeningView(
     val animatedProgress by
         animateFloatAsState(
             targetValue = goalProgress,
-            animationSpec = tween(600),
+            animationSpec = tween(550, easing = FastOutSlowInEasing),
             label = "goalProgress",
         )
     val remainingMinutes = ((goalSeconds - totalSeconds).coerceAtLeast(0L) + 59L) / 60L
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("daily_listening_view"),
-        verticalArrangement = Arrangement.spacedBy(22.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         ProposalTitle(
             title = "Today",
@@ -92,14 +89,21 @@ fun DailyListeningView(
             status = {
                 val (dot, label) =
                     when {
-                        tracker.isActivelyPlaying -> ProposalLive to "Tracking"
-                        tracker.playbackControls.canPlayPause -> BentoStreakText to "Paused"
-                        else -> ProposalMuted to "Waiting"
+                        tracker.isActivelyPlaying -> colors.liveGreen to "Tracking"
+                        tracker.playbackControls.canPlayPause -> colors.amberAccent to "Paused"
+                        else -> colors.textMuted to "Waiting"
                     }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
-                    Spacer(Modifier.width(5.dp))
-                    Text(label, color = dot, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(100.dp))
+                        .background(dot.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
+                        .border(0.75.dp, dot.copy(alpha = 0.45f), RoundedCornerShape(100.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
+                    Spacer(Modifier.width(6.dp))
+                    Text(label, color = dot, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -117,17 +121,46 @@ fun DailyListeningView(
             },
         )
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(
-                "Your listening today",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = BentoTextPrimary,
-            )
+        // Frosted-glass Daily Goal & Listening Time card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .frostedGlass(
+                    shape = RoundedCornerShape(24.dp),
+                    tint = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
+                )
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Your listening today",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textSecondary,
+                )
+                TextButton(
+                    onClick = { isEditingGoal = !isEditingGoal },
+                    modifier = Modifier.heightIn(min = 48.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(
+                        if (isEditingGoal) "Done" else "Edit goal",
+                        color = colors.primary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+
             ProposalTotal(
                 formatTodayTrackingDuration(totalSeconds),
                 numberSize = 38.sp,
-                unitSize = 20.sp,
+                unitSize = 19.sp,
             )
 
             Row(
@@ -138,57 +171,61 @@ fun DailyListeningView(
                 Text(
                     text =
                         "${TimeFormatUtils.formatCompactDuration(totalSeconds)} of ${goalMinutes}m",
-                    color = BentoTextSecondary,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                TextButton(
-                    onClick = { isEditingGoal = !isEditingGoal },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp),
-                ) {
-                    Text(
-                        if (isEditingGoal) "Done" else "Edit goal",
-                        color = BentoPrimary,
-                        fontSize = 12.sp,
-                    )
-                }
+                Text(
+                    text = "${(goalProgress * 100).toInt()}%",
+                    color = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
             }
 
-            ProposalProgressBar(animatedProgress)
+            ProposalProgressBar(
+                progress = animatedProgress,
+                height = 8.dp,
+                color = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
+            )
 
             Text(
                 text =
                     if (goalProgress >= 1f) "Daily goal reached"
                     else if (remainingMinutes == 1L) "1 minute to your daily goal"
                     else "$remainingMinutes minutes to your daily goal",
-                color = ProposalSub,
-                fontSize = 11.sp,
+                color = if (goalProgress >= 1f) colors.liveGreen else colors.textSecondary,
+                fontSize = 12.sp,
+                fontWeight = if (goalProgress >= 1f) FontWeight.Bold else FontWeight.Normal,
             )
 
             if (isEditingGoal) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     listOf(30, 60, 90, 120).forEach { targetMins ->
+                        val chosen = goalMinutes == targetMins
                         TextButton(
                             onClick = {
                                 onSetDailyGoal(targetMins)
                                 isEditingGoal = false
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (chosen) colors.primary.copy(alpha = 0.22f)
+                                    else colors.trackBarBg.copy(alpha = 0.5f)
+                                ),
                             contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
                             Text(
                                 text = "${targetMins}m",
-                                color =
-                                    if (goalMinutes == targetMins) BentoPrimary
-                                    else BentoTextSecondary,
+                                color = if (chosen) (if (colors.isDark) Color.White else colors.primary) else colors.textSecondary,
                                 fontSize = 12.sp,
-                                fontWeight =
-                                    if (goalMinutes == targetMins) FontWeight.Bold
-                                    else FontWeight.Medium,
+                                fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.Medium,
                             )
                         }
                     }
@@ -196,7 +233,7 @@ fun DailyListeningView(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ProposalSectionHead(
                 title = "Today's tracks",
                 count = "${todayTracks.size} ${if (todayTracks.size == 1) "track" else "tracks"}",
@@ -206,32 +243,37 @@ fun DailyListeningView(
                 Box(
                     modifier =
                         Modifier.fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(ProposalPanel)
-                            .padding(vertical = 24.dp, horizontal = 16.dp),
+                            .frostedGlass(shape = RoundedCornerShape(22.dp))
+                            .padding(vertical = 26.dp, horizontal = 18.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
                             text = "No tracks played yet today",
-                            color = BentoTextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = "Play any song in YouTube Music to build your daily feed.",
-                            color = BentoTextSecondary,
-                            fontSize = 12.sp,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                         )
                     }
                 }
             } else {
-                Column {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .frostedGlass(shape = RoundedCornerShape(22.dp))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
                     todayTracks.forEachIndexed { index, track ->
                         key("${track.id}|${track.title}|${track.artist}|$index") {
                             if (index > 0) ProposalDividerLine()
+                            val genreColor = GenreClassifier.getColorForGenre(track.genre)
                             SlimTrackRow(
                                 title = track.title,
                                 artist = track.artist,
@@ -239,7 +281,9 @@ fun DailyListeningView(
                                 plays =
                                     "${track.playCount} ${if (track.playCount == 1) "play" else "plays"}",
                                 artworkUrl = track.artworkUrl,
-                                artColor = GenreClassifier.getColorForGenre(track.genre),
+                                artColor = genreColor,
+                                genreTag = track.genre.takeUnless { it.equals("Other", ignoreCase = true) },
+                                genreColor = genreColor,
                                 isLiked =
                                     GenreTags.trackKey(track.artist, track.title)?.let {
                                         it in likedKeys

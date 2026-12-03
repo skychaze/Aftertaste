@@ -31,6 +31,12 @@ data class ArtistAggregateRow(
     val trackCount: Int
 )
 
+data class UnclassifiedTrackRow(
+    val title: String,
+    val artist: String,
+    val album: String?
+)
+
 @Dao
 interface MusicTrackerDao {
     @Query("""
@@ -370,6 +376,29 @@ interface MusicTrackerDao {
 
     @Query("SELECT * FROM playback_sessions ORDER BY startTime DESC")
     suspend fun getAllSessionsSync(): List<PlaybackSessionEntity>
+
+    @Query(
+        """
+        SELECT COALESCE(title, '') AS title,
+               COALESCE(NULLIF(TRIM(artist), ''), '') AS artist,
+               MAX(album) AS album
+        FROM playback_sessions
+        WHERE (genre IS NULL OR TRIM(genre) = '' OR LOWER(TRIM(genre)) = 'other')
+          AND durationSeconds >= 5
+          AND title IS NOT NULL AND TRIM(title) != ''
+          AND LOWER(TRIM(title)) NOT IN (
+              'no music playing', 'youtube music', 'music track', 'waiting for youtube music',
+              'background audio active', 'background music playing', 'media player',
+              'youtube music track', 'syncing track info...', 'detecting...',
+              'detecting track...', 'unknown track'
+          )
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
+        GROUP BY LOWER(TRIM(title)), LOWER(COALESCE(NULLIF(TRIM(artist), ''), ''))
+        ORDER BY MAX(startTime) DESC
+        LIMIT 80
+        """
+    )
+    suspend fun getUnclassifiedTracksSync(): List<UnclassifiedTrackRow>
 
     @Query(
         """

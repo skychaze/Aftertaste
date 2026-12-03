@@ -45,17 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.ui.theme.BentoPrimary
-import com.example.ui.theme.BentoStreakText
-import com.example.ui.theme.BentoTextPrimary
-import com.example.ui.theme.BentoTextSecondary
-import com.example.ui.theme.BentoTileBorder
-import com.example.ui.theme.JournalPeach
-import com.example.ui.theme.ProposalBadge
-import com.example.ui.theme.ProposalDivider
-import com.example.ui.theme.ProposalMuted
-import com.example.ui.theme.ProposalPanel
-import com.example.ui.theme.ProposalSub
+import com.example.ui.theme.WrappedTheme
 import com.example.update.AppUpdateError
 import com.example.update.AppUpdateManager
 import com.example.update.AppUpdatePhase
@@ -91,11 +81,12 @@ fun AppUpdateDialog(manager: AppUpdateManager, onDismiss: () -> Unit) {
             manager.checkForUpdate()
         }
     }
+    val colors = WrappedTheme.colors
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            color = Color.White,
+            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(28.dp), elevated = true),
+            shape = RoundedCornerShape(28.dp),
+            color = colors.sheetSurface,
             tonalElevation = 0.dp,
         ) {
             AppUpdateDialogContent(
@@ -119,6 +110,7 @@ fun AppUpdateDialogContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = WrappedTheme.colors
     val presentation = presentUpdate(state)
     val available = state.phase == AppUpdatePhase.AVAILABLE
     Column(
@@ -129,22 +121,22 @@ fun AppUpdateDialogContent(
     ) {
         Box(
             modifier =
-                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ProposalBadge),
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colors.primary.copy(alpha = 0.2f)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 Icons.Default.Download,
                 contentDescription = null,
-                tint = BentoPrimary,
+                tint = colors.primary,
                 modifier = Modifier.size(22.dp),
             )
         }
         Spacer(Modifier.height(17.dp))
         Text(
             if (available) "Update AfterTaste" else "App updates",
-            color = BentoTextPrimary,
+            color = colors.textPrimary,
             fontSize = 23.sp,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.5).sp,
         )
         Spacer(Modifier.height(10.dp))
@@ -152,15 +144,15 @@ fun AppUpdateDialogContent(
             if (presentation.busy) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(16.dp),
-                    color = BentoPrimary,
-                    trackColor = BentoTileBorder,
+                    color = colors.primary,
+                    trackColor = colors.trackBarBg,
                     strokeWidth = 2.dp,
                 )
                 Spacer(Modifier.width(10.dp))
             }
             Text(
                 if (available) "A new version is ready to download." else presentation.status,
-                color = ProposalSub,
+                color = colors.textSecondary,
                 fontSize = 12.sp,
                 lineHeight = 19.sp,
             )
@@ -169,7 +161,7 @@ fun AppUpdateDialogContent(
             Spacer(Modifier.height(4.dp))
             Text(
                 "Installed v${state.installed.versionName} (${state.installed.versionCode})",
-                color = ProposalMuted,
+                color = colors.textMuted,
                 fontSize = 11.sp,
             )
         }
@@ -183,14 +175,14 @@ fun AppUpdateDialogContent(
             ) {
                 Text(
                     "Version ${release.versionName}",
-                    color = BentoTextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                Text(formatUpdateSize(release.sizeBytes), color = ProposalMuted, fontSize = 13.sp)
+                Text(formatUpdateSize(release.sizeBytes), color = colors.textMuted, fontSize = 13.sp)
             }
             Spacer(Modifier.height(13.dp))
-            Box(Modifier.fillMaxWidth().height(1.dp).background(ProposalDivider))
+            Box(Modifier.fillMaxWidth().height(1.dp).background(colors.divider))
         }
 
         if (available) {
@@ -198,14 +190,14 @@ fun AppUpdateDialogContent(
                 Spacer(Modifier.height(15.dp))
                 Text(
                     "What changes",
-                    color = BentoTextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
                     notes,
-                    color = ProposalSub,
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 19.sp,
                     maxLines = 5,
@@ -215,13 +207,12 @@ fun AppUpdateDialogContent(
             Spacer(Modifier.height(18.dp))
             Text(
                 "Your listening history stays on this device. After downloading, Android will ask you to confirm installation.",
-                color = ProposalSub,
+                color = colors.textSecondary,
                 fontSize = 11.sp,
                 lineHeight = 16.sp,
                 modifier =
                     Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(ProposalPanel)
+                        .frostedGlass(shape = RoundedCornerShape(12.dp))
                         .padding(12.dp),
             )
         }
@@ -231,8 +222,8 @@ fun AppUpdateDialogContent(
             LinearProgressIndicator(
                 progress = { state.progress },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                color = BentoPrimary,
-                trackColor = BentoTileBorder,
+                color = colors.primary,
+                trackColor = colors.trackBarBg,
                 drawStopIndicator = {},
             )
         }
@@ -249,14 +240,14 @@ fun AppUpdateDialogContent(
                     }
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = BentoPrimary),
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                 shape = RoundedCornerShape(24.dp),
             ) {
                 Text(
                     presentation.actionLabel,
                     color = Color.White,
                     fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                 )
             }
         }
@@ -266,7 +257,7 @@ fun AppUpdateDialogContent(
         ) {
             Text(
                 if (available) "Not now" else "Close",
-                color = BentoTextSecondary,
+                color = colors.textSecondary,
                 fontSize = 12.sp,
             )
         }
@@ -279,6 +270,7 @@ fun AppUpdateHeaderAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = WrappedTheme.colors
     val needsAttention =
         state.phase == AppUpdatePhase.AVAILABLE ||
             state.phase == AppUpdatePhase.READY ||
@@ -287,8 +279,10 @@ fun AppUpdateHeaderAction(
         modifier =
             modifier
                 .size(48.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(JournalPeach)
+                .frostedGlass(
+                    shape = RoundedCornerShape(16.dp),
+                    tint = if (needsAttention) colors.amberAccent else null,
+                )
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     contentDescription = "App updates"
@@ -310,24 +304,24 @@ fun AppUpdateHeaderAction(
             CircularProgressIndicator(
                 progress = { state.progress },
                 modifier = Modifier.size(22.dp),
-                color = BentoStreakText,
-                trackColor = Color.White.copy(alpha = 0.6f),
+                color = colors.amberAccent,
+                trackColor = colors.trackBarBg,
                 strokeWidth = 2.dp,
             )
         } else {
             Icon(
                 imageVector = Icons.Rounded.Upgrade,
                 contentDescription = null,
-                tint = BentoStreakText,
-                modifier = Modifier.size(26.dp),
+                tint = if (needsAttention) colors.amberAccent else colors.textPrimary,
+                modifier = Modifier.size(24.dp),
             )
             if (needsAttention) {
                 Box(
                     Modifier.align(Alignment.TopEnd)
                         .padding(7.dp)
-                        .size(6.dp)
+                        .size(7.dp)
                         .clip(CircleShape)
-                        .background(BentoStreakText)
+                        .background(colors.amberAccent)
                 )
             }
         }

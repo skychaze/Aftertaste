@@ -17,8 +17,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.example.ui.components.AppUpdateDialogContent
+import com.example.ui.components.WrappedAmbientBackdrop
+import com.example.ui.components.frostedGlass
 import com.example.ui.theme.BentoBackground
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.WrappedTheme
 import com.example.update.AppUpdatePhase
 import com.example.update.AppUpdateState
 import com.example.update.AvailableRelease
@@ -97,14 +100,19 @@ class AppUpdateDialogTest {
     private fun capture(state: AppUpdateState, filePath: String) {
         composeTestRule.setContent {
             MyApplicationTheme {
+                val colors = WrappedTheme.colors
                 Box(
-                    modifier = Modifier.fillMaxSize().background(BentoBackground),
+                    modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
+                    WrappedAmbientBackdrop()
                     Surface(
-                        modifier = Modifier.fillMaxWidth().padding(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp)
+                            .frostedGlass(shape = RoundedCornerShape(28.dp), elevated = true),
                         shape = RoundedCornerShape(28.dp),
-                        color = Color.White,
+                        color = colors.sheetSurface,
                         tonalElevation = 0.dp
                     ) {
                         AppUpdateDialogContent(

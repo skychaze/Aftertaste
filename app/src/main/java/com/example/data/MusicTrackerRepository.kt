@@ -43,6 +43,23 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         }
     }
 
+    suspend fun getUnclassifiedTracksSync(): List<UnclassifiedTrackRow> =
+        dao.getUnclassifiedTracksSync()
+
+    suspend fun updateUnclassifiedSessionsForTrack(artist: String, title: String, genre: String): Int {
+        val key = GenreTags.trackKey(artist, title) ?: return 0
+        return runInTransaction {
+            val manual = dao.getResolvedGenre(key)?.takeIf { it.source == "manual" }
+            if (manual != null) return@runInTransaction 0
+            val targets = dao.getAllSessionsSync().filter { session ->
+                GenreTags.trackKey(session.artist, session.title) == key &&
+                    (session.genre.isNullOrBlank() || session.genre.equals("Other", ignoreCase = true))
+            }
+            targets.forEach { dao.updateSessionGenre(it.id, genre) }
+            targets.size
+        }
+    }
+
     fun getExistingGenres(): Flow<List<String>> = dao.getExistingGenres()
 
     fun getLikedTracks(): Flow<List<LikedTrackEntity>> = dao.getLikedTracks()
@@ -380,6 +397,7 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         }
 
         for (resolved in dao.getAllResolvedGenresSync()) {
+            if (resolved.trackKey.startsWith(GenreTags.ARTIST_CACHE_PREFIX)) continue
             val parts = resolved.trackKey.split('\u001f')
             if (parts.size != 2) continue
             val canonicalKey = GenreTags.trackKey(parts[0], parts[1]) ?: continue

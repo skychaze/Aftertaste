@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.example.BuildConfig
 import com.example.data.AppDatabase
+import com.example.data.MusicTrackerDao
+import com.example.data.MusicTrackerRepository
 import com.example.data.ResolvedGenreEntity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +21,13 @@ import java.net.URLEncoder
 
 internal data class GenreResolution(val genre: String, val confidence: Double, val source: String)
 
+/**
+ * Extension point for future last-resort genre classifiers (e.g. optional Gemini AI fallback).
+ */
+fun interface GenreFallbackProvider {
+    suspend fun classify(artist: String, title: String, album: String): String?
+}
+
 internal fun firstResolved(vararg sources: () -> GenreResolution?): GenreResolution? =
     sources.firstNotNullOfOrNull { it() }
 
@@ -32,9 +41,15 @@ internal fun resolveByPriority(
 
 object MusicGenreResolver {
     private const val TIMEOUT_MS = 3500
-    private const val SOURCE_VERSION = "v2_"
+    private const val SOURCE_VERSION = "v3_"
     private const val REMOTE_TTL_MS = 2_592_000_000L // 30 days
     private const val FALLBACK_TTL_MS = 86_400_000L  // 24 hours
+
+    /**
+     * Optional last-resort fallback provider (kept null under Option A; ready for future Option B).
+     */
+    @Volatile
+    var optionalFallbackProvider: GenreFallbackProvider? = null
 
     private class KeyLock {
         val mutex = Mutex()
@@ -59,6 +74,8 @@ object MusicGenreResolver {
     private var lastMusicBrainzCall = 0L
     private val itunesLock = Any()
     private var lastItunesCall = 0L
+    private val deezerLock = Any()
+    private var lastDeezerCall = 0L
     private val lastFmLock = Any()
     private var lastLastFmCall = 0L
     @Volatile private var lastFmCooldownUntil = 0L
@@ -81,44 +98,121 @@ object MusicGenreResolver {
         }
     }
 
-    suspend fun resolveGenre(artist: String?, title: String?, album: String?, context: Context? = null): String =
-        withContext(Dispatchers.IO) {
-            val key = GenreTags.trackKey(artist, title) ?: return@withContext "Other"
-            withKeyLock(key) {
-                val dao = context?.let { AppDatabase.getInstance(it).musicTrackerDao() }
-                dao?.getResolvedGenre(key)?.let { cached ->
-                    val ttl = cacheTtlMs(cached.source)
-                    if (cached.source == "manual" ||
-                        (cached.source.startsWith(SOURCE_VERSION) && System.currentTimeMillis() - cached.resolvedAt < ttl)
-                    ) return@withKeyLock cached.genre
-                }
+    suspend fun resolveGenre(
+        artist: String?,
+        title: String?,
+        album: String?,
+        context: Context? = null,
+        metadataGenre: String? = null
+    ): String = withContext(Dispatchers.IO) {
+        val key = GenreTags.trackKey(artist, title) ?: return@withContext "Other"
+        withKeyLock(key) {
+            val dao = context?.let { AppDatabase.getInstance(it).musicTrackerDao() }
+            dao?.getResolvedGenre(key)?.let { cached ->
+                val ttl = cacheTtlMs(cached.source)
+                if (cached.source == "manual" ||
+                    (cached.source.startsWith(SOURCE_VERSION) && System.currentTimeMillis() - cached.resolvedAt < ttl)
+                ) return@withKeyLock cached.genre
+            }
 
-                val cleanArtist = GenreTags.cleanArtist(artist)
-                val cleanTitle = title.orEmpty().trim()
-                val cleanAlbum = album.orEmpty().trim()
-                if (GenreTags.isPlaceholderArtist(cleanArtist)) {
-                    val local = GenreClassifier.classify(cleanArtist, cleanTitle, cleanAlbum)
-                    return@withKeyLock GenreTags.withTitleLanguage(local, cleanTitle)
-                }
+            val cleanArtist = GenreTags.cleanArtist(artist)
+            val cleanTitle = title.orEmpty().trim()
+            val cleanAlbum = album.orEmpty().trim()
 
-                val outcome = resolveSources(cleanArtist, cleanTitle, cleanAlbum)
-                val result = outcome.resolution
-                val isFallback = result.source == "local" || result.source == "unknown"
-                if (isFallback && outcome.hadNetworkError) {
-                    return@withKeyLock dao?.getResolvedGenre(key)
-                        ?.takeIf { it.source == "manual" }?.genre
-                        ?: result.genre
-                }
+            // Instant metadata genre hint from player MediaMetadata if present and valid
+            parseMetadataGenre(metadataGenre, cleanTitle)?.let { hinted ->
                 val entity = ResolvedGenreEntity(
                     trackKey = key,
-                    genre = result.genre,
-                    confidence = result.confidence,
-                    source = SOURCE_VERSION + result.source,
+                    genre = hinted,
+                    confidence = 0.85,
+                    source = SOURCE_VERSION + "metadata",
                     resolvedAt = System.currentTimeMillis()
                 )
-                dao?.putResolvedGenreIfNotManual(entity) ?: result.genre
+                warmArtistCache(dao, cleanArtist, hinted, 0.72, "metadata")
+                return@withKeyLock dao?.putResolvedGenreIfNotManual(entity) ?: hinted
             }
+
+            if (GenreTags.isPlaceholderArtist(cleanArtist)) {
+                val local = GenreClassifier.classify(cleanArtist, cleanTitle, cleanAlbum)
+                return@withKeyLock GenreTags.withTitleLanguage(local, cleanTitle)
+            }
+
+            val outcome = resolveSources(cleanArtist, cleanTitle, cleanAlbum, dao)
+            val result = outcome.resolution
+            val isFallback = result.source == "local" || result.source == "unknown"
+            if (isFallback && outcome.hadNetworkError) {
+                return@withKeyLock dao?.getResolvedGenre(key)
+                    ?.takeIf { it.source == "manual" }?.genre
+                    ?: result.genre
+            }
+            val entity = ResolvedGenreEntity(
+                trackKey = key,
+                genre = result.genre,
+                confidence = result.confidence,
+                source = SOURCE_VERSION + result.source,
+                resolvedAt = System.currentTimeMillis()
+            )
+            if (!isFallback && result.genre != "Other") {
+                warmArtistCache(dao, cleanArtist, result.genre, (result.confidence * 0.8).coerceAtMost(0.75), result.source)
+            }
+            dao?.putResolvedGenreIfNotManual(entity) ?: result.genre
         }
+    }
+
+    /**
+     * Re-resolves existing unclassified ("Other" / blank) tracks in the database using the
+     * upgraded v3 pipeline. Never touches manual overrides.
+     */
+    suspend fun backfillUnclassifiedGenres(
+        context: Context,
+        repository: MusicTrackerRepository,
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+    ): Int = withContext(Dispatchers.IO) {
+        val unclassified = repository.getUnclassifiedTracksSync()
+        if (unclassified.isEmpty()) {
+            onProgress(0, 0)
+            return@withContext 0
+        }
+        var updatedCount = 0
+        unclassified.forEachIndexed { index, row ->
+            val resolved = resolveGenre(row.artist, row.title, row.album, context)
+            if (resolved.isNotBlank() && !resolved.equals("Other", ignoreCase = true)) {
+                val changed = repository.updateUnclassifiedSessionsForTrack(row.artist, row.title, resolved)
+                if (changed > 0) updatedCount++
+            }
+            onProgress(index + 1, unclassified.size)
+        }
+        updatedCount
+    }
+
+    internal fun parseMetadataGenre(rawMetadataGenre: String?, title: String): String? {
+        val trimmed = rawMetadataGenre?.trim().orEmpty()
+        if (trimmed.isBlank() || trimmed.equals("Other", ignoreCase = true) || trimmed.equals("Unknown", ignoreCase = true)) {
+            return null
+        }
+        val mapped = GenreTags.mapTag(trimmed) ?: GenreClassifier.normalizeApiGenre(trimmed)
+        return mapped.takeUnless { it.equals("Other", ignoreCase = true) }
+            ?.let { GenreTags.withTitleLanguage(it, title) }
+    }
+
+    private suspend fun warmArtistCache(
+        dao: MusicTrackerDao?,
+        artist: String,
+        genre: String,
+        confidence: Double,
+        source: String
+    ) {
+        val artistKey = GenreTags.artistCacheKey(artist) ?: return
+        dao?.putResolvedGenreIfNotManual(
+            ResolvedGenreEntity(
+                trackKey = artistKey,
+                genre = genre,
+                confidence = confidence,
+                source = SOURCE_VERSION + "artist_cache_" + source,
+                resolvedAt = System.currentTimeMillis()
+            )
+        )
+    }
 
     internal fun cacheTtlMs(source: String): Long =
         if (source.endsWith("unknown") || source.endsWith("local")) FALLBACK_TTL_MS else REMOTE_TTL_MS
@@ -129,29 +223,53 @@ object MusicGenreResolver {
             .replace(Regex("[\\r\\n]+"), " ")
             .trim()
 
-    private suspend fun resolveSources(artist: String, title: String, album: String): LookupOutcome {
+    private suspend fun resolveSources(
+        artist: String,
+        title: String,
+        album: String,
+        dao: MusicTrackerDao?
+    ): LookupOutcome {
         var hadNetworkError = false
+        val primaryArtist = GenreTags.primaryArtist(artist)
+        val cleanTitle = GenreTags.sanitizeTitle(title)
 
+        // 1. Last.fm (when configured)
         if (BuildConfig.LASTFM_API_KEY.isNotBlank()) {
-            val (trackTags, trackErr) = lastFmTags("track", artist, title)
+            val (trackTags, trackErr) = lastFmTags("track", primaryArtist, cleanTitle)
             if (trackErr) hadNetworkError = true
             GenreTags.score(trackTags, 0.95, title)?.let {
                 return LookupOutcome(GenreResolution(it.genre, it.confidence, "lastfm_track"), hadNetworkError)
             }
 
-            val (artistTags, artistErr) = lastFmTags("artist", artist, title)
+            val (artistTags, artistErr) = lastFmTags("artist", primaryArtist, cleanTitle)
             if (artistErr) hadNetworkError = true
             GenreTags.score(artistTags, 0.75, title)?.let {
                 return LookupOutcome(GenreResolution(it.genre, it.confidence, "lastfm_artist"), hadNetworkError)
             }
         }
 
+        // 2. iTunes Song Search (sanitized + fuzzy match)
         val (itunesResult, itunesErr) = itunesGenre(artist, title)
         if (itunesErr) hadNetworkError = true
         itunesResult?.let {
             return LookupOutcome(GenreResolution(it, 0.9, "itunes"), hadNetworkError)
         }
 
+        // 3. Deezer Public Catalog API (free, no key required)
+        val (deezerResult, deezerErr) = deezerGenre(artist, title)
+        if (deezerErr) hadNetworkError = true
+        deezerResult?.let {
+            return LookupOutcome(GenreResolution(it, 0.86, "deezer"), hadNetworkError)
+        }
+
+        // 4. iTunes Artist Fallback
+        val (itunesArtistResult, itunesArtistErr) = itunesArtistGenre(artist, title)
+        if (itunesArtistErr) hadNetworkError = true
+        itunesArtistResult?.let {
+            return LookupOutcome(GenreResolution(it, 0.76, "itunes_artist"), hadNetworkError)
+        }
+
+        // 5. MusicBrainz Recording -> Artist (sanitized + fuzzy match)
         val (mbResult, mbErr) = musicBrainzTags(artist, title)
         if (mbErr) hadNetworkError = true
         mbResult?.let { (tags, scope) ->
@@ -160,14 +278,42 @@ object MusicGenreResolver {
             }
         }
 
+        // 6. Artist-level cache from previous remote resolutions
+        GenreTags.artistCacheKey(artist)?.let { artistKey ->
+            dao?.getResolvedGenre(artistKey)?.takeIf {
+                it.genre != "Other" &&
+                    it.source.startsWith(SOURCE_VERSION) &&
+                    System.currentTimeMillis() - it.resolvedAt < REMOTE_TTL_MS
+            }?.let { cached ->
+                val labeled = GenreTags.withTitleLanguage(cached.genre, title)
+                return LookupOutcome(GenreResolution(labeled, 0.62, "artist_cache"), hadNetworkError)
+            }
+        }
+
+        // 7. Local classifier (expanded artists + keywords + title script language)
         val local = GenreClassifier.classify(artist, title, album)
         val labeled = GenreTags.withTitleLanguage(local, title)
-        val fallback = GenreResolution(
-            genre = labeled,
-            confidence = if (labeled == "Other") 0.0 else 0.4,
-            source = if (labeled == "Other") "unknown" else "local"
-        )
-        return LookupOutcome(fallback, hadNetworkError)
+        if (labeled != "Other") {
+            return LookupOutcome(GenreResolution(labeled, 0.45, "local"), hadNetworkError)
+        }
+
+        // 8. Optional future fallback provider (e.g. Gemini AI — null by default under Option A)
+        optionalFallbackProvider?.let { provider ->
+            runCatching { provider.classify(artist, cleanTitle, album) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() && !it.equals("Other", ignoreCase = true) }
+                ?.let { aiGenre ->
+                    val normalized = GenreTags.mapTag(aiGenre) ?: GenreClassifier.normalizeApiGenre(aiGenre)
+                    if (normalized != "Other") {
+                        return LookupOutcome(
+                            GenreResolution(GenreTags.withTitleLanguage(normalized, title), 0.70, "ai_fallback"),
+                            hadNetworkError
+                        )
+                    }
+                }
+        }
+
+        return LookupOutcome(GenreResolution("Other", 0.0, "unknown"), hadNetworkError)
     }
 
     private suspend fun awaitRateLimit(
@@ -205,12 +351,52 @@ object MusicGenreResolver {
         return parseLastFmTags(json) to false
     }
 
+    private suspend fun deezerGenre(artist: String, title: String): Pair<String?, Boolean> {
+        var hadError = false
+        awaitRateLimit(deezerLock, 450L, { lastDeezerCall }, { lastDeezerCall = it })
+        val strictRes = getJson(DeezerSearchApi.buildTrackSearchUrl(artist, title))
+        var albumId = when (strictRes) {
+            is FetchResult.Success -> DeezerSearchApi.findMatchingAlbumId(strictRes.json, artist, title)
+            FetchResult.NotFound -> null
+            FetchResult.NetworkError -> { hadError = true; null }
+        }
+        if (albumId == null && !hadError) {
+            awaitRateLimit(deezerLock, 450L, { lastDeezerCall }, { lastDeezerCall = it })
+            val broadRes = getJson(DeezerSearchApi.buildFallbackSearchUrl(artist, title))
+            albumId = when (broadRes) {
+                is FetchResult.Success -> DeezerSearchApi.findMatchingAlbumId(broadRes.json, artist, title)
+                FetchResult.NotFound -> null
+                FetchResult.NetworkError -> { hadError = true; null }
+            }
+        }
+        if (albumId == null) return null to hadError
+
+        awaitRateLimit(deezerLock, 450L, { lastDeezerCall }, { lastDeezerCall = it })
+        val albumJson = when (val res = getJson(DeezerSearchApi.buildAlbumUrl(albumId))) {
+            is FetchResult.Success -> res.json
+            FetchResult.NotFound -> return null to hadError
+            FetchResult.NetworkError -> return null to true
+        }
+        val (directGenre, genreId) = DeezerSearchApi.extractAlbumGenre(albumJson, title)
+        if (directGenre != null) return directGenre to hadError
+        if (genreId != null) {
+            awaitRateLimit(deezerLock, 450L, { lastDeezerCall }, { lastDeezerCall = it })
+            val genreJson = when (val res = getJson(DeezerSearchApi.buildGenreUrl(genreId))) {
+                is FetchResult.Success -> res.json
+                FetchResult.NotFound -> return null to hadError
+                FetchResult.NetworkError -> return null to true
+            }
+            return DeezerSearchApi.parseGenreName(genreJson, title) to hadError
+        }
+        return null to hadError
+    }
+
     private suspend fun musicBrainzTags(artist: String, title: String): Pair<Pair<List<GenreTag>, String>?, Boolean> {
         var hadError = false
-        val safeTitle = escapeLucenePhrase(title)
-        val safeArtist = escapeLucenePhrase(artist)
+        val safeTitle = escapeLucenePhrase(GenreTags.sanitizeTitle(title))
+        val safeArtist = escapeLucenePhrase(GenreTags.primaryArtist(artist))
         val query = "recording:\"$safeTitle\" AND artist:\"$safeArtist\""
-        val search = when (val res = getJson("https://musicbrainz.org/ws/2/recording/?query=${encode(query)}&fmt=json&limit=3", musicBrainz = true)) {
+        val search = when (val res = getJson("https://musicbrainz.org/ws/2/recording/?query=${encode(query)}&fmt=json&limit=5", musicBrainz = true)) {
             is FetchResult.Success -> res.json
             FetchResult.NotFound -> null
             FetchResult.NetworkError -> { hadError = true; null }
@@ -218,10 +404,10 @@ object MusicGenreResolver {
         val recordings = search?.optJSONArray("recordings") ?: JSONArray()
         for (i in 0 until recordings.length()) {
             val candidate = recordings.optJSONObject(i) ?: continue
-            if (GenreTags.normalize(candidate.optString("title")) != GenreTags.normalize(title)) continue
+            if (!GenreTags.titlesMatch(candidate.optString("title"), title)) continue
             val credit = candidate.optJSONArray("artist-credit")?.optJSONObject(0)
             val candidateArtist = credit?.optJSONObject("artist")?.optString("name") ?: continue
-            if (GenreTags.normalize(candidateArtist) != GenreTags.normalize(artist)) continue
+            if (!GenreTags.artistsMatch(candidateArtist, artist)) continue
             val id = candidate.optString("id")
             if (id.isBlank()) continue
             val recording = when (val res = getJson("https://musicbrainz.org/ws/2/recording/$id?inc=genres+tags&fmt=json", musicBrainz = true)) {
@@ -250,7 +436,7 @@ object MusicGenreResolver {
         val artists = artistSearch?.optJSONArray("artists") ?: return null to hadError
         for (i in 0 until artists.length()) {
             val candidate = artists.optJSONObject(i) ?: continue
-            if (GenreTags.normalize(candidate.optString("name")) != GenreTags.normalize(artist)) continue
+            if (!GenreTags.artistsMatch(candidate.optString("name"), artist)) continue
             val id = candidate.optString("id")
             if (id.isBlank()) continue
             val details = when (val res = getJson("https://musicbrainz.org/ws/2/artist/$id?inc=genres+tags&fmt=json", musicBrainz = true)) {
@@ -265,7 +451,7 @@ object MusicGenreResolver {
     }
 
     private suspend fun itunesGenre(artist: String, title: String): Pair<String?, Boolean> {
-        awaitRateLimit(itunesLock, 3100L, { lastItunesCall }, { lastItunesCall = it })
+        awaitRateLimit(itunesLock, 1200L, { lastItunesCall }, { lastItunesCall = it })
         val json = when (val fetched = getJson(ITunesSearchApi.buildSearchUrl(artist, title))) {
             is FetchResult.Success -> fetched.json
             FetchResult.NotFound -> return null to false
@@ -274,17 +460,41 @@ object MusicGenreResolver {
         return parseItunesGenre(json, artist, title) to false
     }
 
+    private suspend fun itunesArtistGenre(artist: String, title: String): Pair<String?, Boolean> {
+        awaitRateLimit(itunesLock, 1200L, { lastItunesCall }, { lastItunesCall = it })
+        val json = when (val fetched = getJson(ITunesSearchApi.buildArtistSearchUrl(artist))) {
+            is FetchResult.Success -> fetched.json
+            FetchResult.NotFound -> return null to false
+            FetchResult.NetworkError -> return null to true
+        }
+        return parseItunesArtistGenre(json, artist, title) to false
+    }
+
     internal fun parseItunesGenre(json: JSONObject, artist: String, title: String): String? {
         val results = json.optJSONArray("results") ?: return null
         for (i in 0 until results.length()) {
             val item = results.optJSONObject(i) ?: continue
-            if (GenreTags.normalize(item.optString("trackName")) != GenreTags.normalize(title) ||
+            if (!GenreTags.titlesMatch(item.optString("trackName"), title) ||
                 !ITunesSearchApi.matchesCreditedArtist(item.optString("artistName"), artist)
             ) continue
             val rawGenre = item.optString("primaryGenreName")
             if (rawGenre.isNotBlank()) {
                 val genre = GenreTags.mapTag(rawGenre) ?: GenreClassifier.normalizeApiGenre(rawGenre)
-                return GenreTags.withTitleLanguage(genre, title)
+                if (genre != "Other") return GenreTags.withTitleLanguage(genre, title)
+            }
+        }
+        return null
+    }
+
+    internal fun parseItunesArtistGenre(json: JSONObject, artist: String, title: String): String? {
+        val results = json.optJSONArray("results") ?: return null
+        for (i in 0 until results.length()) {
+            val item = results.optJSONObject(i) ?: continue
+            if (!ITunesSearchApi.matchesCreditedArtist(item.optString("artistName"), artist)) continue
+            val rawGenre = item.optString("primaryGenreName")
+            if (rawGenre.isNotBlank()) {
+                val genre = GenreTags.mapTag(rawGenre) ?: GenreClassifier.normalizeApiGenre(rawGenre)
+                if (genre != "Other") return GenreTags.withTitleLanguage(genre, title)
             }
         }
         return null
