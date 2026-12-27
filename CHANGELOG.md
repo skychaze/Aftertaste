@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/skychaze/Aftertaste/compare/v1.3.0...v1.3.1) (2026-12-27)
+
+
+### Features
+
+* refresh AfterTaste, unify song genres and check for updates on open ([#55](https://github.com/skychaze/Aftertaste/issues/55)) ([2f564cd](https://github.com/skychaze/Aftertaste/commit/2f564cdd22e72beeeeb3d318e3b2d93468b4a079))
+
 ## [1.3.0](https://github.com/skychaze/Aftertaste/compare/v1.2.15...v1.3.0) (2026-12-03)
 
 
