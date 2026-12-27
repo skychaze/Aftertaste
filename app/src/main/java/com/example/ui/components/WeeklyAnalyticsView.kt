@@ -109,7 +109,7 @@ fun HistoryHeader(
                 focusedLabelColor = colors.primary,
                 unfocusedLabelColor = colors.textSecondary,
             ),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(28.dp),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
@@ -126,7 +126,7 @@ fun HistoryHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(22.dp), tint = colors.cyanAccent)
+                .frostedGlass(shape = FeatureShape, tint = colors.primary)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

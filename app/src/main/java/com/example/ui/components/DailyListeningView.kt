@@ -125,12 +125,16 @@ fun DailyListeningView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .frostedGlass(
-                    shape = RoundedCornerShape(18.dp),
-                    tint = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    when {
+                        goalProgress >= 1f -> colors.liveGreen.copy(alpha = 0.14f)
+                        colors.isDark -> colors.glassSurfaceElevated
+                        else -> colors.goalSurface
+                    }
                 )
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -159,8 +163,8 @@ fun DailyListeningView(
 
             ProposalTotal(
                 formatTodayTrackingDuration(totalSeconds),
-                numberSize = 38.sp,
-                unitSize = 19.sp,
+                numberSize = 32.sp,
+                unitSize = 16.sp,
             )
 
             Row(

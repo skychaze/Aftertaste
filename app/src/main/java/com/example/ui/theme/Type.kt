@@ -44,21 +44,21 @@ val Typography =
     Typography(
         displayLarge =
             TextStyle(
-                fontFamily = JournalTypeface,
-                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Normal,
                 fontSize = 52.sp,
                 letterSpacing = (-2).sp,
             ),
         headlineLarge =
             TextStyle(
-                fontFamily = JournalTypeface,
-                fontWeight = FontWeight.ExtraBold,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Normal,
                 fontSize = 32.sp,
                 lineHeight = 40.sp,
             ),
         titleLarge =
             TextStyle(
-                fontFamily = JournalTypeface,
+                fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
                 fontSize = 22.sp,
                 lineHeight = 30.sp,

@@ -23,23 +23,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,55 +110,7 @@ fun MusicTrackerScreen(
                             { viewModel.selectTab(TrackerTab.DAILY) },
                         )
                     }
-                    NavigationBar(
-                        containerColor = colors.navSurface,
-                        tonalElevation = 0.dp,
-                    ) {
-                        TrackerTab.entries.forEach { tab ->
-                            val selected = state.selectedTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector =
-                                            when (tab) {
-                                                TrackerTab.DAILY ->
-                                                    if (selected) Icons.Filled.Headphones
-                                                    else Icons.Outlined.Headphones
-                                                TrackerTab.HISTORY ->
-                                                    if (selected) Icons.AutoMirrored.Filled.QueueMusic
-                                                    else Icons.AutoMirrored.Outlined.QueueMusic
-                                                TrackerTab.INSIGHTS ->
-                                                    if (selected) Icons.Filled.Equalizer
-                                                    else Icons.Outlined.Equalizer
-                                                TrackerTab.GENRES ->
-                                                    if (selected) Icons.Filled.Album
-                                                    else Icons.Outlined.Album
-                                            },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        tab.label,
-                                        fontSize = 12.sp,
-                                        fontWeight =
-                                            if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    )
-                                },
-                                colors =
-                                    NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colors.primary,
-                                        selectedTextColor = colors.primary,
-                                        indicatorColor = colors.navSelectedPill,
-                                        unselectedIconColor = colors.textMuted,
-                                        unselectedTextColor = colors.textMuted,
-                                    ),
-                            )
-                        }
-                    }
+                    ListeningTabs(state.selectedTab, viewModel::selectTab)
                 }
             },
         ) { innerPadding ->
@@ -210,8 +151,9 @@ fun MusicTrackerScreen(
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             color = colors.textPrimary,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 25.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontWeight = FontWeight.Normal,
                             letterSpacing = (-0.5).sp,
                         )
                     }

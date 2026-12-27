@@ -215,6 +215,7 @@ fun ArtistRanking(artists: List<ArtistAggregateRow>) {
                                 Text(
                                     artist.artist.take(1).uppercase(Locale.getDefault()),
                                     color = colors.textPrimary,
+                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
@@ -333,6 +334,7 @@ fun TrackDetailsDialog(
                     Text(
                         listeningDuration(track.totalSeconds),
                         fontWeight = FontWeight.ExtraBold,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         fontSize = 22.sp,
                         color = colors.textPrimary,
                     )
@@ -348,6 +350,7 @@ fun TrackDetailsDialog(
                     Text(
                         "${track.playCount}",
                         fontWeight = FontWeight.ExtraBold,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         fontSize = 22.sp,
                         color = colors.textPrimary,
                     )

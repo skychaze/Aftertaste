@@ -97,7 +97,7 @@ fun YearlyAnalyticsView(
         // Annual total
         Box(
             Modifier.fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(20.dp), tint = colors.primary, elevated = true)
+                .frostedGlass(shape = FeatureShape, tint = colors.primary, elevated = true)
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(22.dp),

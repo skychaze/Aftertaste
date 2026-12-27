@@ -155,7 +155,7 @@ fun GenrePieChartCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .frostedGlass(shape = RoundedCornerShape(20.dp), tint = auraPrimary, elevated = true)
+                    .frostedGlass(shape = FeatureShape, tint = auraPrimary, elevated = true)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
