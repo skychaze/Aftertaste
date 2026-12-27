@@ -14,7 +14,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -58,7 +61,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 
-private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF191311), color, 0.35f)
+private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF101A23), color, 0.35f)
 
 private enum class WrappedSlide {
     INTRO,
@@ -107,7 +110,19 @@ fun WrappedStoryModal(
         ) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().pointerInput(slides, pagerState) {
+                    detectTapGestures { point ->
+                        if (point.y < 88.dp.toPx() || point.y > size.height - 80.dp.toPx()) return@detectTapGestures
+                        val page = pagerState.currentPage
+                        when {
+                            point.x < size.width * .32f && page > 0 ->
+                                scope.launch { pagerState.animateScrollToPage(page - 1) }
+                            point.x > size.width * .68f && page < slides.lastIndex ->
+                                scope.launch { pagerState.animateScrollToPage(page + 1) }
+                            point.x > size.width * .68f -> onDismiss()
+                        }
+                    }
+                },
             ) { page ->
                 val slide = slides[page]
                 val isCurrent = pagerState.currentPage == page
@@ -132,47 +147,6 @@ fun WrappedStoryModal(
                         )
                     }
                 }
-            }
-
-            // Tap zones for quick story navigation (top/middle left & right, leaving bottom CTA clickable)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.75f)
-                    .padding(top = 84.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.32f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            enabled = pagerState.currentPage > 0,
-                            onClickLabel = "Previous page",
-                        ) {
-                            if (pagerState.currentPage > 0) {
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                            }
-                        }
-                )
-                Spacer(Modifier.weight(0.36f))
-                Box(
-                    modifier = Modifier
-                        .weight(0.32f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = if (pagerState.currentPage < slides.lastIndex) "Next page" else "Close recap",
-                        ) {
-                            if (pagerState.currentPage < slides.lastIndex) {
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                            } else {
-                                onDismiss()
-                            }
-                        }
-                )
             }
 
             // Story progress bars + header
@@ -272,24 +246,27 @@ private fun WrappedSlideSurface(
     topGenreColor: Color,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val gradient = when (slide) {
-        WrappedSlide.INTRO -> listOf(Color(0xFF783F2C), Color(0xFF40271E), Color(0xFF191311))
-        WrappedSlide.TOP_GENRE -> listOf(androidx.compose.ui.graphics.lerp(Color(0xFF191311), topGenreColor, 0.32f), Color(0xFF37211A), Color(0xFF160F0D))
-        WrappedSlide.PALETTE -> listOf(Color(0xFF0A2438), Color(0xFF243336), Color(0xFF191311))
-        WrappedSlide.DAYPART -> listOf(Color(0xFF3B0E2B), Color(0xFF402121), Color(0xFF191311))
-        WrappedSlide.OBSESSION -> listOf(Color(0xFF3E180B), Color(0xFF442B20), Color(0xFF160F0D))
-        WrappedSlide.POSTER -> listOf(Color(0xFF40271E), Color(0xFF241915), Color(0xFF140E0B))
-    }
+    val scene = LocalScene.current?.catalog?.getOrNull(listOf(24, 18, 25, 3, 7, 0)[slide.ordinal])
+    Box(Modifier.fillMaxSize().background(Color(0xff101a23))) {
+        coil.compose.AsyncImage(
+            scene?.url,
+            null,
+            Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
+        val gradient = listOf(Color(0x97081929), topGenreColor.copy(.22f), Color(0xf0101a23))
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(gradient))
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 24.dp)
-            .padding(top = 74.dp, bottom = 64.dp),
+            .padding(top = 82.dp, bottom = 70.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         content = content,
     )
+    }
 }
 
 @Composable

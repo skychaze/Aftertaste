@@ -3,12 +3,13 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,58 +78,22 @@ fun HistoryHeader(
     val daysVisible = showDays || state.selectedHistoryDate != null
     val keyboard = LocalSoftwareKeyboardController.current
     val total = state.past7Days.sumOf { it.seconds }
-    val peakDay = state.past7Days.maxByOrNull { it.seconds }?.takeIf { it.seconds > 0L }
+
 
     Column(
         Modifier.fillMaxWidth().testTag("last_seven_day_record_view"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ProposalTitle("History", "Search your tracks or browse by day.")
-
-        OutlinedTextField(
-            value = state.historyQuery,
-            onValueChange = onQueryChanged,
-            modifier = Modifier.fillMaxWidth().testTag("history_search"),
-            label = { Text("Search history") },
-            placeholder = { Text("Song, artist or album", fontSize = 14.sp) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = colors.primary) },
-            trailingIcon =
-                if (state.historyQuery.isNotEmpty()) {
-                    {
-                        IconButton(onClick = { onQueryChanged("") }) {
-                            Icon(Icons.Default.Close, "Clear search")
-                        }
-                    }
-                } else null,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = colors.primary,
-                unfocusedBorderColor = colors.glassBorderSubtle,
-                focusedContainerColor = colors.glassSurface,
-                unfocusedContainerColor = colors.glassSurface,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-                focusedLabelColor = colors.primary,
-                unfocusedLabelColor = colors.textSecondary,
-            ),
-            shape = RoundedCornerShape(28.dp),
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-        )
-
-        ProposalSegmentedControl(
-            HistoryRange.entries.map { it.label },
-            HistoryRange.entries.indexOf(state.historyRange),
-            { onRangeSelected(HistoryRange.entries[it]) },
-            optionTestTag = { "history_range_${HistoryRange.entries[it].days}_days" },
-        )
-
-        // Frosted-glass period summary + inline activity sparkline bars
+        ProposalTitle("History", "") {
+            MidnightMenu(HistoryRange.entries.map { it.label }, HistoryRange.entries.indexOf(state.historyRange),
+                { onRangeSelected(HistoryRange.entries[it]) }, "History range") {
+                "history_range_${HistoryRange.entries[it].days}_days"
+            }
+        }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .frostedGlass(shape = FeatureShape, tint = colors.primary)
-                .padding(16.dp),
+                .padding(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -185,43 +150,37 @@ fun HistoryHeader(
                     fontSize = 13.sp,
                 )
             }
-
-            // Compact visual activity spark-bar preview
-            if (state.past7Days.isNotEmpty() && total > 0L) {
-                val maxSec = state.past7Days.maxOf { it.seconds }.coerceAtLeast(1L)
-                val sparkDays = state.past7Days.asReversed()
-                val gap = when {
-                    sparkDays.size > 30 -> 1.dp
-                    sparkDays.size > 7 -> 2.dp
-                    else -> 4.dp
-                }
-                // One accessible control opens the date picker even for 90 narrow bars.
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(48.dp)
-                        .clickable(role = Role.Button, onClickLabel = "Browse days") { showDays = true }
-                        .semantics {
-                            contentDescription = "Daily listening, ${sparkDays.first().dateStr} to ${sparkDays.last().dateStr}"
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    sparkDays.forEach { day ->
-                        val ratio = (day.seconds.toFloat() / maxSec).coerceIn(0f, 1f)
-                        val barColor = when {
-                            day.dateStr == state.selectedHistoryDate -> colors.liveGreen
-                            day.dateStr == peakDay?.dateStr -> colors.primary
-                            day.seconds > 0L -> colors.primary.copy(alpha = 0.55f)
-                            else -> colors.trackBarBg
-                        }
-                        Box(
-                            Modifier.weight(1f)
-                                .height(maxOf(4.dp, (36f * ratio).dp))
-                                .background(barColor, RoundedCornerShape(4.dp))
-                        )
-                    }
-                }
-            }
         }
+        OutlinedTextField(
+            value = state.historyQuery,
+            onValueChange = onQueryChanged,
+            modifier = Modifier.fillMaxWidth().testTag("history_search"),
+            label = { Text("Search history") },
+            placeholder = { Text("Song, artist or album", fontSize = 14.sp) },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = colors.primary) },
+            trailingIcon =
+                if (state.historyQuery.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChanged("") }) {
+                            Icon(Icons.Default.Close, "Clear search")
+                        }
+                    }
+                } else null,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = colors.primary,
+                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                focusedContainerColor = colors.glassSurface,
+                unfocusedContainerColor = colors.glassSurface,
+                focusedTextColor = colors.textPrimary,
+                unfocusedTextColor = colors.textPrimary,
+                focusedLabelColor = colors.primary,
+                unfocusedLabelColor = colors.textSecondary,
+            ),
+            shape = RoundedCornerShape(30.dp),
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+        )
 
         Column(Modifier.testTag("history_daily_chart_card")) {
             AnimatedVisibility(daysVisible) {
@@ -305,11 +264,12 @@ fun HistoryHeader(
             }
         }
 
-        ProposalSegmentedControl(
-            HistorySort.entries.map { it.label },
-            HistorySort.entries.indexOf(state.historySort),
-            { onSortSelected(HistorySort.entries[it]) },
-        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (state.historyQuery.isBlank()) "Your listening" else "Search results",
+                Modifier.weight(1f), color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+            MidnightMenu(HistorySort.entries.map { it.label }, HistorySort.entries.indexOf(state.historySort),
+                { onSortSelected(HistorySort.entries[it]) }, "Sort songs")
+        }
     }
 }
 
@@ -331,38 +291,28 @@ fun LazyListScope.historyTrackItems(
         }
     } else {
         val likedKeys = state.likedTracks.mapTo(hashSetOf()) { it.trackKey }
-        item("history_tracks_header") {
-            ProposalSectionHead(
-                if (state.historyQuery.isBlank()) "Your listening" else "Search results",
-                "${state.historyTracks.size} ${if (state.historyTracks.size == 1) "song" else "songs"}",
-            )
-        }
-        itemsIndexed(
-            items = state.historyTracks,
-            key = { index, track -> "${track.title}|${track.artist}|${track.genre}|$index" },
-        ) { _, track ->
-            val genreColor = GenreClassifier.getColorForGenre(track.genre)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .frostedGlass(shape = RoundedCornerShape(18.dp))
-                    .padding(horizontal = 10.dp)
-            ) {
-                SlimTrackRow(
-                    track.title,
-                    track.artist,
-                    listeningDuration(track.totalSeconds),
-                    playLabel(track.playCount),
-                    artworkUrl = track.artworkUrl,
-                    artColor = genreColor,
-                    genreTag = track.genre.takeUnless { it.equals("Other", ignoreCase = true) },
-                    genreColor = genreColor,
-                    onClick = { onTrackSelected(track) },
-                    isLiked =
-                        GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } ==
-                            true,
-                    onLikeChanged = onTrackLiked?.let { callback -> { liked -> callback(track, liked) } },
-                )
+        val tracks = state.historyTracks
+        items(
+            count = (tracks.size + 1) / 2,
+            key = { row -> "history:$row:${tracks[row * 2].lastPlayedTimestamp}" },
+            contentType = { "history-pair" },
+        ) { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                repeat(2) { column ->
+                    val track = tracks.getOrNull(row * 2 + column)
+                    if (track == null) Spacer(Modifier.weight(1f))
+                    else key(column, track.title, track.artist, track.artworkUrl) {
+                        HistoryTile(
+                            track,
+                            state.historySort,
+                            Modifier.weight(1f),
+                            GenreTags.trackKey(track.artist, track.title)?.let { it in likedKeys } == true,
+                            onTrackLiked,
+                        ) {
+                            onTrackSelected(track)
+                        }
+                    }
+                }
             }
         }
         if (state.historyTracks.size >= state.historyTrackLimit)
@@ -377,4 +327,49 @@ fun LazyListScope.historyTrackItems(
 private fun prettyDayTitle(date: String): String {
     val parsed = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(date) ?: return date
     return SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(parsed)
+}
+
+@Composable
+private fun HistoryTile(track: UniqueTrackItem, sort: HistorySort, modifier: Modifier, liked: Boolean,
+    like: ((UniqueTrackItem, Boolean) -> Unit)?, onClick: () -> Unit) {
+    val colors = WrappedTheme.colors
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scenes = LocalScene.current?.catalog.orEmpty()
+    var failed by remember { mutableStateOf(false) }
+    val image by produceState<String?>(null, track.title, track.artist, track.artworkUrl, failed, scenes) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val cover = if (failed) null else com.example.tracker.ArtworkResolver.resolveArtwork(
+                context, track.artist, track.title, track.artworkUrl)
+            cover ?: matchScene(scenes, track.title, track.artist, track.album.orEmpty(), track.genre)?.url
+        }
+    }
+    val base = colors.sheetSurface
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(base)
+        .clickable(role = Role.Button, onClick = onClick)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)) {
+            coil.compose.AsyncImage(
+                model = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                onError = { failed = true },
+            )
+            Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
+                .6f to base.copy(0f), 1f to base)))
+            if (sort != HistorySort.RECENT) Text(
+                if (sort == HistorySort.PLAYS) playLabel(track.playCount) else listeningDuration(track.totalSeconds),
+                Modifier.align(Alignment.TopEnd).padding(6.dp).frostedGlass().padding(6.dp, 3.dp),
+                color = colors.textPrimary, fontSize = 11.sp,
+            )
+        }
+        Row(Modifier.padding(start = 10.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
+                color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(track.artist, fontSize = 12.sp, color = colors.textSecondary,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (like != null) TrackLikeButton(track.title, liked) { like(track, it) }
+        }
+    }
 }

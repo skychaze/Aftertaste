@@ -91,10 +91,13 @@ class WeeklyAnalyticsViewTest {
             }
         }
 
+        composeTestRule.onNodeWithText("7 days").performClick()
         composeTestRule.onNodeWithTag("history_range_7_days").assertIsSelected()
         composeTestRule.onNodeWithTag("history_range_30_days").performClick()
+        composeTestRule.onNodeWithText("30 days").performClick()
         composeTestRule.onNodeWithTag("history_range_30_days").assertIsSelected()
         composeTestRule.onNodeWithTag("history_range_7_days").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("history_range_30_days").performClick()
         composeTestRule.runOnIdle { assertEquals(HistoryRange.THIRTY_DAYS, selectedRange.value) }
 
         composeTestRule.onNodeWithText("Browse days").performClick()

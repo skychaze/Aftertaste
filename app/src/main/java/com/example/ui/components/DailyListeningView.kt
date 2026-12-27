@@ -49,6 +49,7 @@ import java.util.Locale
 fun DailyListeningView(
     state: AnalyticsUiState,
     todayTracks: List<TodayTrackFeedItem> = state.todayTrackFeed,
+    showFeed: Boolean = true,
     onSetDailyGoal: (Int) -> Unit,
     onOpenYtMusic: () -> Unit,
     modifier: Modifier = Modifier,
@@ -80,33 +81,8 @@ fun DailyListeningView(
 
     Column(
         modifier = modifier.fillMaxWidth().testTag("daily_listening_view"),
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ProposalTitle(
-            title = "Today",
-            subtitle = dateLabel,
-            status = {
-                val (dot, label) =
-                    when {
-                        tracker.isActivelyPlaying -> colors.liveGreen to "Tracking"
-                        tracker.playbackControls.canPlayPause -> colors.amberAccent to "Paused"
-                        else -> colors.textMuted to "Waiting"
-                    }
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(100.dp))
-                        .background(dot.copy(alpha = if (colors.isDark) 0.18f else 0.12f))
-                        .border(0.75.dp, dot.copy(alpha = 0.45f), RoundedCornerShape(100.dp))
-                        .padding(horizontal = 10.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
-                    Spacer(Modifier.width(6.dp))
-                    Text(label, color = dot, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            },
-        )
-
         NowPlayingCard(
             state = tracker,
             onOpenYtMusic = onOpenYtMusic,
@@ -120,19 +96,16 @@ fun DailyListeningView(
             },
         )
 
-        // Daily goal and listening time
+        SceneControls()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    when {
-                        goalProgress >= 1f -> colors.liveGreen.copy(alpha = 0.14f)
-                        else -> colors.goalSurface
-                    }
+                .frostedGlass(
+                    shape = RoundedCornerShape(24.dp),
+                    tint = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
                 )
-                .padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -234,7 +207,7 @@ fun DailyListeningView(
             }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (showFeed) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             ProposalSectionHead(
                 title = "Today's tracks",
                 count = "${todayTracks.size} ${if (todayTracks.size == 1) "track" else "tracks"}",

@@ -59,7 +59,7 @@ fun YearlyAnalyticsView(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ProposalTitle("Insights", "Listening trends by month and weekday.", Modifier.weight(1f))
+            ProposalTitle("Insights", "", Modifier.weight(1f))
             Box {
                 OutlinedButton(
                     onClick = { yearPickerOpen = true },
@@ -71,6 +71,8 @@ fun YearlyAnalyticsView(
                     Icon(Icons.Default.ExpandMore, "Choose year", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
                 }
                 DropdownMenu(
+                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).liquidSurface(),
+                    containerColor = Color.Transparent,
                     expanded = yearPickerOpen,
                     onDismissRequest = { yearPickerOpen = false },
                 ) {
@@ -95,22 +97,8 @@ fun YearlyAnalyticsView(
             }
         }
 
-        // Annual total
-        Box(
-            Modifier.fillMaxWidth()
-                .frostedGlass(shape = FeatureShape, tint = colors.primary, elevated = true)
-        ) {
-            Column(
-                Modifier.fillMaxWidth().padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    "TOTAL LISTENING",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.2.sp,
-                    color = colors.primary,
-                )
+        Box(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 ProposalTotal(
                     TimeFormatUtils.formatCompactDuration(state.yearTotalSeconds),
                     numberSize = 46.sp,
@@ -326,7 +314,7 @@ private fun MonthDetail(
                 Text("${selected.monthName} $year", color = colors.primary, fontWeight = FontWeight.ExtraBold)
                 Icon(Icons.Default.ExpandMore, "Choose month", tint = colors.primary, modifier = Modifier.size(18.dp))
             }
-            DropdownMenu(pickerOpen, { pickerOpen = false }) {
+            DropdownMenu(pickerOpen, { pickerOpen = false }, modifier = Modifier.clip(RoundedCornerShape(20.dp)).liquidSurface(), containerColor = Color.Transparent) {
                 months.forEach { month ->
                     DropdownMenuItem(
                         text = { Text(month.monthName) },

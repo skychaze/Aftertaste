@@ -70,7 +70,7 @@ fun ProposalTitle(
             status?.invoke()
         }
         Spacer(Modifier.height(2.dp))
-        Text(subtitle, color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+        if (subtitle.isNotEmpty()) Text(subtitle, color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
     }
 }
 
@@ -240,7 +240,7 @@ fun SlimTrackRow(
             )
             Spacer(Modifier.width(9.dp))
         }
-        TrackArtwork(title, artist, artworkUrl, Modifier.size(54.dp), color = artColor.copy(alpha = 0.22f))
+        TrackArtwork(title, artist, artworkUrl, Modifier.size(60.dp, 40.dp), color = artColor.copy(alpha = 0.22f))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(

@@ -9,7 +9,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -19,14 +18,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
@@ -49,27 +49,37 @@ fun rememberAnimationsEnabled(): Boolean {
     }
 }
 
-@Composable
-fun WrappedAmbientBackdrop(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxSize().background(WrappedTheme.colors.canvasBase))
-}
-
 val FeatureShape = RoundedCornerShape(28.dp, 28.dp, 28.dp, 10.dp)
 
+/**
+ * Base surface for screens without a track banner.
+ */
+@Composable
+fun WrappedAmbientBackdrop(
+    modifier: Modifier = Modifier,
+    accentOverride: Color? = null,
+) {
+    val colors = WrappedTheme.colors
+    Box(modifier.fillMaxSize().background(colors.canvasBase))
+}
+
+/**
+ * Borderless frosted tint for in-content controls and panels.
+ */
 @Composable
 fun Modifier.frostedGlass(
     shape: Shape = RoundedCornerShape(24.dp),
     tint: Color? = null,
     elevated: Boolean = false,
-    borderWidth: Dp = 1.dp,
 ): Modifier {
     val colors = WrappedTheme.colors
     val baseFill = if (elevated) colors.glassSurfaceElevated else colors.glassSurface
-    val fill = tint?.copy(alpha = if (colors.isDark) 0.07f else 0.04f)
-        ?.compositeOver(baseFill) ?: baseFill
-    return clip(shape)
-        .background(fill)
-        .border(borderWidth, if (elevated) colors.glassBorder else colors.glassBorderSubtle, shape)
+    val topSheen = tint?.copy(alpha = if (colors.isDark) 0.24f else 0.16f) ?: colors.glassHighlightTop
+    val bottomFill = tint?.copy(alpha = if (colors.isDark) 0.10f else 0.05f) ?: baseFill
+    return this
+        .clip(shape)
+        .background(baseFill)
+        .background(Brush.verticalGradient(listOf(topSheen, bottomFill)))
 }
 
 @Composable
@@ -98,45 +108,43 @@ fun AnimatedEqualizerBars(
     barHeight: Dp = 14.dp,
 ) {
     val animate = isPlaying && rememberAnimationsEnabled()
-    val h1: Float
-    val h2: Float
-    val h3: Float
-    if (animate) {
+    val bars = if (animate) {
         val transition = rememberInfiniteTransition(label = "eq_bars")
-        h1 = transition.animateFloat(
+        val h1 = transition.animateFloat(
             initialValue = 0.28f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(tween(420, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "eq_1",
-        ).value
-        h2 = transition.animateFloat(
+        )
+        val h2 = transition.animateFloat(
             initialValue = 0.95f,
             targetValue = 0.30f,
             animationSpec = infiniteRepeatable(tween(360, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "eq_2",
-        ).value
-        h3 = transition.animateFloat(
+        )
+        val h3 = transition.animateFloat(
             initialValue = 0.40f,
             targetValue = 0.88f,
             animationSpec = infiniteRepeatable(tween(510, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "eq_3",
-        ).value
-    } else {
-        h1 = 0.55f
-        h2 = 0.90f
-        h3 = 0.45f
-    }
+        )
+        listOf(h1, h2, h3)
+    } else null
 
     Row(
         modifier = modifier.height(barHeight),
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
-        listOf(h1, h2, h3).forEach { fraction ->
+        repeat(3) { index ->
             Box(
                 modifier = Modifier
                     .width(3.dp)
-                    .height(barHeight * fraction)
+                    .height(barHeight)
+                    .graphicsLayer {
+                        transformOrigin = TransformOrigin(.5f, 1f)
+                        scaleY = bars?.get(index)?.value ?: if (index == 1) .9f else .55f
+                    }
                     .clip(RoundedCornerShape(2.dp))
                     .background(color)
             )

@@ -277,7 +277,8 @@ fun TrackDetailsDialog(
             val prefix = if (sessionDetails) "Session started" else "Last played"
             "$prefix ${SimpleDateFormat("d MMM yyyy, HH:mm", locale).format(Date(track.lastPlayedTimestamp))}"
         }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.sheetSurface) {
+    ModalBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).liquidSurface(),
+        containerColor = Color.Transparent) {
         Column(
             Modifier.fillMaxWidth()
                 .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
