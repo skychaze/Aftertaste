@@ -40,11 +40,47 @@ class AppUpdateManagerTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("update_checks", Context.MODE_PRIVATE).edit().clear().commit()
         context.getSharedPreferences("app_update_download", Context.MODE_PRIVATE)
             .edit()
             .clear()
             .commit()
         context.getExternalFilesDir(null)?.let { File(it, "updates").deleteRecursively() }
+    }
+
+    @Test
+    fun `foreground check advertises a newer release without starting a download`() = runBlocking {
+        withReleaseServer(validReleaseJson("1.3.1", 1003001L, 16L, null)) { url ->
+            val manager = AppUpdateManager(context, url, InstalledVersion("1.3.0", 1003000L))
+            manager.checkOnForeground().join()
+            assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+            assertEquals("1.3.1", manager.state.value.release?.versionName)
+            assertFalse(manager.isPollingActive())
+        }
+    }
+
+    @Test
+    fun `foreground checks respect daily cooldown across restarts and recover from errors`() = runBlocking {
+        val installed = InstalledVersion("1.3.0", 1003000L)
+        withReleaseServer("invalid response") { url ->
+            val manager = AppUpdateManager(context, url, installed)
+            manager.checkOnForeground(1L).join()
+            assertEquals(AppUpdatePhase.IDLE, manager.state.value.phase)
+        }
+        withReleaseServer(validReleaseJson("1.3.0", 1003000L, 16L, null)) { url ->
+            val manager = AppUpdateManager(context, url, installed)
+            manager.checkOnForeground(2L).join()
+            assertEquals(AppUpdatePhase.IDLE, manager.state.value.phase)
+            manager.checkOnForeground(900001L).join()
+            assertEquals(AppUpdatePhase.UP_TO_DATE, manager.state.value.phase)
+        }
+        withReleaseServer(validReleaseJson("1.3.1", 1003001L, 16L, null)) { url ->
+            val manager = AppUpdateManager(context, url, installed)
+            manager.checkOnForeground(900002L).join()
+            assertEquals(AppUpdatePhase.IDLE, manager.state.value.phase)
+            manager.checkOnForeground(900001L + 86400000L).join()
+            assertEquals(AppUpdatePhase.AVAILABLE, manager.state.value.phase)
+        }
     }
 
     @Test

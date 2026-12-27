@@ -20,12 +20,12 @@ object WrappedTheme {
 
 private val WrappedDarkColorScheme = darkColorScheme(
     primary = DarkWrappedColors.primary,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF2B1B4D),
+    onPrimary = DarkWrappedColors.onPrimary,
+    primaryContainer = DarkWrappedColors.navSelectedPill,
     onPrimaryContainer = DarkWrappedColors.textPrimary,
     secondary = DarkWrappedColors.cyanAccent,
     onSecondary = Color(0xFF090911),
-    secondaryContainer = Color(0xFF1F1F36),
+    secondaryContainer = DarkWrappedColors.glassSurfaceElevated,
     onSecondaryContainer = DarkWrappedColors.textPrimary,
     tertiary = DarkWrappedColors.amberAccent,
     onTertiary = Color(0xFF090911),
@@ -33,9 +33,9 @@ private val WrappedDarkColorScheme = darkColorScheme(
     onBackground = DarkWrappedColors.textPrimary,
     surface = DarkWrappedColors.sheetSurface,
     onSurface = DarkWrappedColors.textPrimary,
-    surfaceVariant = Color(0xFF1F1F36),
+    surfaceVariant = DarkWrappedColors.glassSurfaceElevated,
     onSurfaceVariant = DarkWrappedColors.textSecondary,
-    outline = DarkWrappedColors.glassBorder,
+    outline = DarkWrappedColors.textMuted,
 )
 
 private val WrappedLightColorScheme = lightColorScheme(
@@ -55,7 +55,7 @@ private val WrappedLightColorScheme = lightColorScheme(
     onSurface = LightWrappedColors.textPrimary,
     surfaceVariant = Color(0xFFECE9FA),
     onSurfaceVariant = LightWrappedColors.textSecondary,
-    outline = LightWrappedColors.glassBorderSubtle,
+    outline = LightWrappedColors.textMuted,
 )
 
 @Composable

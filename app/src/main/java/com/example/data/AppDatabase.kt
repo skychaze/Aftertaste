@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.content.Context
+import com.example.tracker.GenreTags
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -9,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [DailyStatEntity::class, PlaybackSessionEntity::class, ResolvedGenreEntity::class, LikedTrackEntity::class],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -78,6 +79,56 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE playback_sessions ADD COLUMN trackKey TEXT")
+                // Only the new key and the display genre change. Keep all playback rows intact.
+                db.compileStatement("UPDATE playback_sessions SET trackKey = ? WHERE id = ?").use { update ->
+                    db.query("SELECT id, artist, title FROM playback_sessions ORDER BY id").use { rows ->
+                        while (rows.moveToNext()) {
+                            val key = GenreTags.trackKey(rows.getString(1), rows.getString(2)) ?: continue
+                            update.bindString(1, key)
+                            update.bindLong(2, rows.getLong(0))
+                            update.executeUpdateDelete()
+                        }
+                    }
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_playback_sessions_trackKey ON playback_sessions(trackKey)")
+                // Canonicalize the cache before any session can start. Group aliases
+                // first so the winner never depends on SQLite cursor order.
+                val winners = mutableMapOf<String, ResolvedGenreEntity>()
+                val aliases = mutableListOf<String>()
+                db.query("SELECT trackKey, genre, confidence, source, resolvedAt FROM resolved_genres").use { rows ->
+                    while (rows.moveToNext()) {
+                        val row = ResolvedGenreEntity(
+                            rows.getString(0), rows.getString(1), rows.getDouble(2), rows.getString(3), rows.getLong(4)
+                        )
+                        val key = row.canonicalKey() ?: continue
+                        if (row.trackKey != key) aliases.add(row.trackKey)
+                        val current = winners[key]
+                        if (current == null || genrePreference.compare(row, current) > 0) winners[key] = row
+                    }
+                }
+                for (alias in aliases) {
+                    db.execSQL("DELETE FROM resolved_genres WHERE trackKey = ?", arrayOf(alias))
+                }
+                for ((key, row) in winners) {
+                    if (key != row.trackKey) {
+                        db.execSQL(
+                            "INSERT OR REPLACE INTO resolved_genres (trackKey, genre, confidence, source, resolvedAt) VALUES (?, ?, ?, ?, ?)",
+                            arrayOf(key, row.genre, row.confidence, row.source, row.resolvedAt)
+                        )
+                    }
+                    if (row.copy(trackKey = key).canApplyToHistory()) {
+                        db.execSQL(
+                            "UPDATE playback_sessions SET genre = ? WHERE trackKey = ? AND genre IS NOT ?",
+                            arrayOf(row.genre, key, row.genre)
+                        )
+                    }
+                }
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -85,7 +136,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "yt_music_tracker.db"
                 )
-                    .addMigrations(MIGRATION_1_3, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+                    .addMigrations(MIGRATION_1_3, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                     .build()
                 INSTANCE = instance
                 instance

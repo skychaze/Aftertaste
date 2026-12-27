@@ -59,6 +59,16 @@ class AnalyticsScreenshotTest {
     }
 
     @Test
+    fun lightHistoryScreenshot() {
+        composeTestRule.setContent {
+            AnalyticsScreenshotFrame(darkTheme = false) {
+                WeeklyAnalyticsView(state = sampleState())
+            }
+        }
+        composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/history-light.png")
+    }
+
+    @Test
     fun dailyListeningScreenshot() {
         val state =
             sampleState()
@@ -237,6 +247,27 @@ class AnalyticsScreenshotTest {
             .captureRoboImage(filePath = "src/test/screenshots/genres-summary.png")
     }
 
+    @Test
+    fun lightGenreSummaryWithUnclassifiedSongs() {
+        composeTestRule.setContent {
+            AnalyticsScreenshotFrame(darkTheme = false) {
+                GenrePieChartCard(
+                    genreData = GenreAnalyticsData(
+                        scope = GenreScope.MONTH,
+                        genres = listOf(
+                            GenreSliceData("Other", 180L, 3, 100f, 1, Color(0xFFEBB52D)),
+                        ),
+                        totalSeconds = 180L,
+                        totalTracksTracked = 1,
+                    ),
+                    onScopeSelected = {},
+                    onReclassifyUnclassified = {},
+                )
+            }
+        }
+        composeTestRule.onRoot().captureRoboImage(filePath = "src/test/screenshots/genres-light.png")
+    }
+
     private fun sampleState(): AnalyticsUiState {
         val track =
             UniqueTrackItem(
@@ -269,8 +300,8 @@ class AnalyticsScreenshotTest {
 }
 
 @Composable
-private fun AnalyticsScreenshotFrame(content: @Composable () -> Unit) {
-    MyApplicationTheme {
+private fun AnalyticsScreenshotFrame(darkTheme: Boolean = true, content: @Composable () -> Unit) {
+    MyApplicationTheme(darkTheme = darkTheme) {
         Box(Modifier.fillMaxSize()) {
             WrappedAmbientBackdrop()
             Box(Modifier.fillMaxSize().padding(20.dp)) { content() }

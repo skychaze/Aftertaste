@@ -17,9 +17,9 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class DatabaseMigrationTest {
     @Test
-    fun `every legacy version retains rows through version nine`() = runBlocking {
+    fun `every legacy version retains rows through version ten`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        for (version in 1..8) {
+        for (version in 1..9) {
             val name = "legacy-$version.db"
             createLegacyDatabase(context, name, version)
             val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
@@ -27,21 +27,58 @@ class DatabaseMigrationTest {
                     AppDatabase.MIGRATION_1_3, AppDatabase.MIGRATION_2_3,
                     AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5,
                     AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
-                    AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9
+                    AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10
                 ).allowMainThreadQueries().build()
             try {
-                assertEquals(9, migrated.openHelper.readableDatabase.version)
+                assertEquals(10, migrated.openHelper.readableDatabase.version)
                 assertEquals(2220L, migrated.musicTrackerDao().getDailyStatSync("2026-09-17")?.totalPlayTimeSeconds)
                 val session = migrated.musicTrackerDao().getAllSessionsSync().single()
                 assertEquals(7L, session.id)
                 assertEquals("Saved track", session.title)
-                assertEquals("Pop", session.genre)
+                assertEquals("saved artist\u001fsaved track", session.trackKey)
+                assertEquals(if (version == 9) "Jazz" else "Pop", session.genre)
+                if (version == 9) assertEquals(42L, migrated.musicTrackerDao().getAllLikedTracksSync().single().likedAt)
                 assertEquals(2220L, session.durationSeconds)
-                assertEquals(0, migrated.openHelper.readableDatabase.query("SELECT COUNT(*) FROM resolved_genres").use { it.moveToFirst(); it.getInt(0) })
+                assertEquals(if (version == 9) 1 else 0, migrated.openHelper.readableDatabase.query("SELECT COUNT(*) FROM resolved_genres").use { it.moveToFirst(); it.getInt(0) })
             } finally {
                 migrated.close()
                 context.deleteDatabase(name)
             }
+        }
+    }
+
+    @Test fun upgradeRepairsSplitPlaysWithoutMergingDifferentArtists() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "split-history.db"
+        createLegacyDatabase(context, name, 9)
+        SQLiteDatabase.openDatabase(context.getDatabasePath(name).path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.execSQL("INSERT INTO resolved_genres VALUES ('band - topic\u001fsingle','Rock',0.9,'v3_itunes',42)")
+            db.execSQL("INSERT INTO resolved_genres VALUES ('band\u001fsingle','Pop',0.4,'v3_local',99)")
+            db.execSQL("INSERT INTO resolved_genres VALUES ('saved artist - topic\u001fsaved track','Soul',1.0,'manual',43)")
+            db.execSQL("INSERT INTO resolved_genres VALUES ('__artist__\u001fband','Folk',0.5,'v3_artist_cache',44)")
+            for ((index, artist) in listOf("Band", "Band - Topic", "Other band").withIndex()) {
+                db.execSQL(
+                    """INSERT INTO playback_sessions
+                        (date,year,month,startTime,endTime,durationSeconds,title,artist,genre,sourcePackage,playCount,artworkUrl)
+                        VALUES ('2026-09-17',2026,9,1000,61000,60,'Single',?,?,'player',2,'/cover.jpg')""",
+                    arrayOf(artist, if (index == 0) "Rock" else "Pop")
+                )
+            }
+        }
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(AppDatabase.MIGRATION_9_10).allowMainThreadQueries().build()
+        try {
+            val rows = db.musicTrackerDao().getAllSessionsSync().sortedBy { it.id }
+            assertEquals(listOf("Soul", "Rock", "Rock", "Pop"), rows.map { it.genre })
+            val dao = db.musicTrackerDao()
+            assertEquals("Soul", dao.getResolvedGenre("saved artist\u001fsaved track")?.genre)
+            assertEquals("v3_itunes", dao.getResolvedGenre("band\u001fsingle")?.source)
+            assertEquals("Folk", dao.getResolvedGenre("__artist__\u001fband")?.genre)
+            assertEquals(3, dao.getAllResolvedGenresSync().size)
+            assertTrue(rows.drop(1).all { it.playCount == 2 && it.durationSeconds == 60L && it.artworkUrl == "/cover.jpg" })
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
         }
     }
 
@@ -65,6 +102,11 @@ class DatabaseMigrationTest {
             database.execSQL("INSERT INTO daily_stats VALUES ('2026-09-17', 2026, 9, 17, 5, 2220, 13, 12345)")
             database.execSQL("INSERT INTO playback_sessions (id,date,year,month,startTime,endTime,durationSeconds,title,artist,genre,sourcePackage) VALUES (7,'2026-09-17',2026,9,1000,3220,2220,'Saved track','Saved artist','Pop','com.google.android.apps.youtube.music')")
             if (version >= 8) database.execSQL("CREATE TABLE resolved_genres (trackKey TEXT NOT NULL PRIMARY KEY, genre TEXT NOT NULL, confidence REAL NOT NULL, source TEXT NOT NULL, resolvedAt INTEGER NOT NULL)")
+            if (version == 9) {
+                database.execSQL("CREATE TABLE liked_tracks (trackKey TEXT NOT NULL PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, artworkUrl TEXT, likedAt INTEGER NOT NULL)")
+                database.execSQL("INSERT INTO liked_tracks VALUES ('saved artist\u001fsaved track','Saved track','Saved artist',NULL,42)")
+                database.execSQL("INSERT INTO resolved_genres VALUES ('saved artist\u001fsaved track','Jazz',1.0,'manual',42)")
+            }
             database.version = version
         }
     }
@@ -75,11 +117,11 @@ class DatabaseMigrationTest {
         createDatabase(context, name, 5)
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9)
+            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(9, migrated.openHelper.readableDatabase.version)
+            assertEquals(10, migrated.openHelper.readableDatabase.version)
             val daily = migrated.musicTrackerDao().getDailyStatSync("2026-09-17")
             assertEquals(2220L, daily?.totalPlayTimeSeconds)
             assertEquals(13, daily?.sessionCount)
@@ -111,11 +153,11 @@ class DatabaseMigrationTest {
         createDatabase(context, name, 6)
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9)
+            .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(9, migrated.openHelper.readableDatabase.version)
+            assertEquals(10, migrated.openHelper.readableDatabase.version)
             val daily = migrated.musicTrackerDao().getDailyStatSync("2026-09-17")
             assertEquals(2220L, daily?.totalPlayTimeSeconds)
             val session = migrated.musicTrackerDao().getAllSessionsSync().single()

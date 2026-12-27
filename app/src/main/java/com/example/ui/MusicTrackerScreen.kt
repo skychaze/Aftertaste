@@ -122,13 +122,8 @@ fun MusicTrackerScreen(
                         )
                     }
                     NavigationBar(
-                        containerColor = Color.Transparent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                            .frostedGlass(
-                                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                                elevated = true,
-                            ),
+                        containerColor = colors.navSurface,
+                        tonalElevation = 0.dp,
                     ) {
                         TrackerTab.entries.forEach { tab ->
                             val selected = state.selectedTab == tab
@@ -159,7 +154,7 @@ fun MusicTrackerScreen(
                                 label = {
                                     Text(
                                         tab.label,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight =
                                             if (selected) FontWeight.ExtraBold else FontWeight.Medium,
                                     )
@@ -199,32 +194,30 @@ fun MusicTrackerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier =
                                 Modifier.size(36.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        androidx.compose.ui.graphics.Brush.linearGradient(
-                                            listOf(colors.primary, colors.coralAccent)
-                                        )
-                                    ),
+                                    .background(colors.primary),
                             contentAlignment = Alignment.Center,
                         ) {
-                            RecordMark(Modifier.size(28.dp), Color.White)
+                            RecordMark(Modifier.size(28.dp), colors.onPrimary)
                         }
                         Spacer(Modifier.width(10.dp))
                         Text(
                             "AfterTaste",
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             color = colors.textPrimary,
-                            fontSize = 21.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.5).sp,
                         )
                     }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         IconButton(
                             onClick = viewModel::toggleTheme,
@@ -367,7 +360,7 @@ fun MusicTrackerScreen(
             },
             text = {
                 Text(
-                    "AfterTaste records your listening from music notifications and saves your history on this device. Playback controls connect to your music app. Genres are estimates; tap a song to correct its label.",
+                    "AfterTaste records your listening from music notifications and saves your history on this device. Playback controls connect to your music app. Tap a song to edit its estimated genre. Your edit applies to all plays of that song.",
                     color = colors.textSecondary,
                     fontSize = 13.sp,
                 )

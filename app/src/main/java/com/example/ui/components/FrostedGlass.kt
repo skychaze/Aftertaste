@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -25,10 +24,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
@@ -51,61 +49,11 @@ fun rememberAnimationsEnabled(): Boolean {
     }
 }
 
-/**
- * Ambient Spotify Wrapped backdrop with soft layered luminous orbs behind frosted glass cards.
- */
 @Composable
-fun WrappedAmbientBackdrop(
-    modifier: Modifier = Modifier,
-    accentOverride: Color? = null,
-) {
-    val colors = WrappedTheme.colors
-    Canvas(modifier = modifier.fillMaxSize()) {
-        drawRect(colors.canvasBase)
-
-        val primaryOrb = accentOverride?.copy(alpha = if (colors.isDark) 0.34f else 0.22f) ?: colors.orbPrimary
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(primaryOrb, Color.Transparent),
-                center = Offset(size.width * 0.14f, size.height * 0.08f),
-                radius = size.width * 0.85f,
-            ),
-            radius = size.width * 0.85f,
-            center = Offset(size.width * 0.14f, size.height * 0.08f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colors.orbSecondary, Color.Transparent),
-                center = Offset(size.width * 0.92f, size.height * 0.32f),
-                radius = size.width * 0.78f,
-            ),
-            radius = size.width * 0.78f,
-            center = Offset(size.width * 0.92f, size.height * 0.32f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colors.orbTertiary, Color.Transparent),
-                center = Offset(size.width * 0.18f, size.height * 0.76f),
-                radius = size.width * 0.72f,
-            ),
-            radius = size.width * 0.72f,
-            center = Offset(size.width * 0.18f, size.height * 0.76f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(colors.orbWarm, Color.Transparent),
-                center = Offset(size.width * 0.86f, size.height * 0.92f),
-                radius = size.width * 0.65f,
-            ),
-            radius = size.width * 0.65f,
-            center = Offset(size.width * 0.86f, size.height * 0.92f),
-        )
-    }
+fun WrappedAmbientBackdrop(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize().background(WrappedTheme.colors.canvasBase))
 }
 
-/**
- * Translucent frosted-glass surface with subtle top sheen and specular luminous border.
- */
 @Composable
 fun Modifier.frostedGlass(
     shape: Shape = RoundedCornerShape(24.dp),
@@ -115,20 +63,11 @@ fun Modifier.frostedGlass(
 ): Modifier {
     val colors = WrappedTheme.colors
     val baseFill = if (elevated) colors.glassSurfaceElevated else colors.glassSurface
-    val topSheen = tint?.copy(alpha = if (colors.isDark) 0.24f else 0.16f) ?: colors.glassHighlightTop
-    val bottomFill = tint?.copy(alpha = if (colors.isDark) 0.10f else 0.05f) ?: baseFill
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            tint?.copy(alpha = if (colors.isDark) 0.55f else 0.45f) ?: colors.glassBorder,
-            colors.glassBorderSubtle,
-            colors.glassBorder.copy(alpha = if (colors.isDark) 0.18f else 0.45f),
-        )
-    )
-    return this
-        .clip(shape)
-        .background(baseFill)
-        .background(Brush.verticalGradient(listOf(topSheen, bottomFill)))
-        .border(borderWidth, borderBrush, shape)
+    val fill = tint?.copy(alpha = if (colors.isDark) 0.07f else 0.04f)
+        ?.compositeOver(baseFill) ?: baseFill
+    return clip(shape)
+        .background(fill)
+        .border(borderWidth, if (elevated) colors.glassBorder else colors.glassBorderSubtle, shape)
 }
 
 @Composable

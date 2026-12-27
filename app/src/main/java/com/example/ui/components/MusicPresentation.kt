@@ -12,7 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
@@ -143,7 +142,7 @@ fun TrackRanking(
         ProposalSectionHead(title, "${tracks.size} songs")
         Text(helper, color = colors.textSecondary, fontSize = 13.sp)
         Column(
-            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(22.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             tracks.forEachIndexed { index, track ->
                 key("${track.title}|${track.artist}|${track.genre}|$index") {
@@ -193,10 +192,10 @@ fun ArtistRanking(artists: List<ArtistAggregateRow>) {
     val colors = WrappedTheme.colors
     val palette = listOf(colors.primary, colors.coralAccent, colors.cyanAccent, colors.amberAccent, colors.liveGreen)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        ProposalSectionHead("Your favourite artists", "By listening time")
+        ProposalSectionHead("Top artists", "By listening time")
         val maximum = artists.maxOfOrNull { it.totalSeconds }?.coerceAtLeast(1L) ?: 1L
         Column(
-            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(22.dp)).padding(16.dp),
+            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(16.dp)).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             artists.forEachIndexed { index, artist ->
@@ -210,16 +209,12 @@ fun ArtistRanking(artists: List<ArtistAggregateRow>) {
                             Box(
                                 Modifier.size(42.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(accent, accent.copy(alpha = 0.55f))
-                                        )
-                                    ),
+                                    .background(accent.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     artist.artist.take(1).uppercase(Locale.getDefault()),
-                                    color = Color.White,
+                                    color = colors.textPrimary,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
@@ -292,18 +287,28 @@ fun TrackDetailsDialog(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TrackArtwork(track.title, track.artist, track.artworkUrl, Modifier.size(88.dp))
+                TrackArtwork(track.title, track.artist, track.artworkUrl, Modifier.size(64.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         track.title,
-                        fontSize = 22.sp,
-                        lineHeight = 29.sp,
+                        fontSize = 19.sp,
+                        lineHeight = 25.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = colors.textPrimary,
                     )
                     Text(track.artist, fontSize = 16.sp, color = colors.textSecondary)
                 }
-                Column {
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    if (track.genre.equals("Other", ignoreCase = true)) "Genre not yet classified"
+                    else track.genre,
+                    modifier = Modifier.weight(1f),
+                    color = colors.primary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Row {
                     IconButton(
                         onClick = { openTrackInYouTubeMusic(context, track.title, track.artist) },
                         modifier = Modifier.size(48.dp),
@@ -353,15 +358,6 @@ fun TrackDetailsDialog(
                 lastPlayedText,
                 fontSize = 13.sp,
                 color = colors.textSecondary,
-            )
-            Text(
-                if (track.genre.equals("Other", ignoreCase = true)) "Genre not yet classified"
-                else track.genre,
-                color = GenreClassifier.getColorForGenre(track.genre).takeUnless {
-                    track.genre.equals("Other", ignoreCase = true)
-                } ?: colors.primary,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
             )
             if (onEditGenre != null) {
                 if (editing) {

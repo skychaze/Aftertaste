@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import com.example.tracker.TrackerUiState
 import com.example.ui.AnalyticsUiState
 import com.example.ui.DayChartItem
@@ -33,6 +34,27 @@ import org.robolectric.annotation.Config
 class WeeklyAnalyticsViewTest {
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    @Test
+    fun `history chart keeps days beyond the most recent fortnight selectable`() {
+        val days = (30 downTo 1).map { day ->
+            DayChartItem("2026-09-${day.toString().padStart(2, '0')}", "Day", day, 120L, 2, false)
+        }
+        var selected: String? = null
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                WeeklyAnalyticsView(
+                    state = AnalyticsUiState(trackerState = TrackerUiState(), past7Days = days, historyRange = HistoryRange.THIRTY_DAYS),
+                    onDaySelected = { selected = it },
+                )
+            }
+        }
+        composeTestRule.onNodeWithText("Browse days").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("history_days").performScrollToIndex(0)
+        composeTestRule.onNodeWithTag("history_day_2026-09-01").performClick()
+        composeTestRule.runOnIdle { assertEquals("2026-09-01", selected) }
+    }
 
     @Test
     fun `range selection and day details follow the listening chart`() {

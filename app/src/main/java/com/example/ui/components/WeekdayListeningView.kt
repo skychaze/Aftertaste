@@ -70,12 +70,12 @@ fun WeekdayListeningView(
                         Modifier.width(dayWidth)
                             .clip(RoundedCornerShape(14.dp))
                             .background(
-                                if (isSelected) colors.liveGreen.copy(alpha = if (colors.isDark) 0.20f else 0.14f)
+                                if (isSelected) colors.primary.copy(alpha = if (colors.isDark) 0.20f else 0.14f)
                                 else Color.Transparent
                             )
                             .border(
                                 width = if (isSelected) 1.dp else 0.dp,
-                                color = if (isSelected) colors.liveGreen.copy(alpha = 0.5f) else Color.Transparent,
+                                color = if (isSelected) colors.primary.copy(alpha = 0.5f) else Color.Transparent,
                                 shape = RoundedCornerShape(14.dp),
                             )
                             .clickable(role = Role.Button) { chosenDay = day }
@@ -90,11 +90,11 @@ fun WeekdayListeningView(
                     ) {
                         Text(
                             weekdayDuration(total),
-                            fontSize = 10.sp,
+                            fontSize = 11.sp,
                             lineHeight = 13.sp,
                             minLines = 2,
                             fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Normal,
-                            color = if (isSelected) colors.liveGreen else colors.textSecondary,
+                            color = if (isSelected) colors.primary else colors.textSecondary,
                         )
                         Box(Modifier.width(22.dp).height(76.dp), contentAlignment = Alignment.BottomCenter) {
                             if (total > 0L) {
@@ -104,10 +104,10 @@ fun WeekdayListeningView(
                                         .clip(RoundedCornerShape(7.dp))
                                         .background(
                                             if (isSelected)
-                                                Brush.verticalGradient(listOf(colors.liveGreen, colors.cyanAccent))
+                                                Brush.verticalGradient(listOf(colors.primary, colors.primary))
                                             else
                                                 Brush.verticalGradient(
-                                                    listOf(colors.liveGreen.copy(alpha = 0.50f), colors.liveGreen.copy(alpha = 0.22f))
+                                                    listOf(colors.primary.copy(alpha = 0.50f), colors.primary.copy(alpha = 0.22f))
                                                 )
                                         )
                                 )
@@ -125,7 +125,7 @@ fun WeekdayListeningView(
         }
         Column(
             Modifier.fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(18.dp), tint = colors.liveGreen, elevated = true)
+                .frostedGlass(shape = RoundedCornerShape(18.dp), tint = colors.primary, elevated = true)
                 .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 12.dp)
                 .testTag("weekday_detail"),
             verticalArrangement = Arrangement.spacedBy(4.dp),

@@ -1,6 +1,10 @@
 # Updates
 
-In-app update checker in the header. The "App updates" icon opens a dialog that checks the newest GitHub release, shows its release notes, downloads the APK through DownloadManager with progress, and hands it to Android's package installer. An available update shows the "Update AfterTaste" title, version and size row, "What changes" notes, an install note ("Your listening history stays on this device. After downloading, Android will ask you to confirm installation."), a full-width "Download update" action, and "Not now".
+In-app update checker in the header. The "App updates" icon opens a dialog that checks the newest GitHub release, shows its release notes, downloads the APK through DownloadManager with progress, and hands it to Android's package installer. An available update shows the "Update AfterTaste" title, version and size row, "What changes" notes, an install note ("Android will ask you to confirm installation. Your listening history stays on this device."), a full-width "Download update" action, and "Not now".
+
+## Foreground checks
+
+Open the app with an older version installed. Check that the update icon shows a badge when a newer version is available. No download should start until requested. An offline launch should leave the icon idle. Test the 24-hour cooldown, 15-minute retry and explicit checks with AppUpdateManagerTest.
 
 ## Sub-features
 

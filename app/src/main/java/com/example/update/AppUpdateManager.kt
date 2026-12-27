@@ -90,6 +90,8 @@ private const val PREFERENCES_NAME = "app_update_download"
 private const val UPDATE_DIRECTORY = "updates"
 private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
+private const val DAY_MS = 86_400_000L
+private const val RETRY_MS = 900_000L
 private const val KEY_DOWNLOAD_ID = "download_id"
 private const val KEY_VERSION_NAME = "version_name"
 private const val KEY_VERSION_CODE = "version_code"
@@ -156,13 +158,32 @@ class AppUpdateManager internal constructor(
     @Volatile
     private var pollingPaused = false
 
+    @Volatile private var restoreJob: Job? = null
+
     /** Restores a download that outlived the previous process without touching the network. */
     fun onAppStart() {
-        scope.launch {
+        restoreJob = scope.launch {
             stateMutex.withLock {
                 restorePendingDownloadLocked()
             }
         }
+    }
+
+    // Only the foreground activity checks for new releases. The playback service
+    // can start the application on its own and should never trigger this request.
+    private val foregroundChecks = appContext.getSharedPreferences("update_checks", Context.MODE_PRIVATE)
+
+    internal fun checkOnForeground(now: Long = System.currentTimeMillis()): Job = scope.launch {
+        restoreJob?.join()
+        val check = stateMutex.withLock {
+            if (readPendingDownload() != null) return@launch
+            val last = foregroundChecks.getLong("checked_at", 0L)
+            if (last > 0 && now - last in 0 until DAY_MS) return@launch
+            val attempt = foregroundChecks.getLong("attempted_at", 0L)
+            if (attempt > 0 && now - attempt in 0 until RETRY_MS) return@launch
+            startCheck(force = false, automaticAt = now)
+        }
+        check?.join()
     }
 
     /** Checks the newest release. Ignored while a download is pending or ready. */
@@ -170,11 +191,16 @@ class AppUpdateManager internal constructor(
 
     /** Checks the newest release. When [force] is true, re-checks even from AVAILABLE or READY. */
     fun checkForUpdate(force: Boolean) {
-        if (!checkInProgress.compareAndSet(false, true)) return
+        startCheck(force, automaticAt = null)
+    }
+
+    private fun startCheck(force: Boolean, automaticAt: Long?): Job? {
+        if (!checkInProgress.compareAndSet(false, true)) return null
         var transitioned = false
         while (true) {
             val current = _state.value
             val phase = current.phase
+            if (automaticAt != null && phase != AppUpdatePhase.IDLE && phase != AppUpdatePhase.UP_TO_DATE) break
             if (phase == AppUpdatePhase.CHECKING || phase == AppUpdatePhase.DOWNLOADING) {
                 break
             }
@@ -195,9 +221,9 @@ class AppUpdateManager internal constructor(
         }
         if (!transitioned) {
             checkInProgress.set(false)
-            return
+            return null
         }
-        scope.launch {
+        return scope.launch {
             try {
                 val shouldFetch = stateMutex.withLock {
                     if (_state.value.phase != AppUpdatePhase.CHECKING) return@withLock false
@@ -229,12 +255,19 @@ class AppUpdateManager internal constructor(
                 }
                 if (!shouldFetch) return@launch
 
+                val checkedAt = automaticAt ?: System.currentTimeMillis()
+                foregroundChecks.edit { putLong("attempted_at", checkedAt) }
                 val result = fetchLatestRelease()
                 stateMutex.withLock {
                     if (_state.value.phase != AppUpdatePhase.CHECKING) return@withLock
                     result
                         .onSuccess { release ->
-                            if (!ReleaseParser.isUpdateAvailable(installedVersion, release)) {
+                            val available = ReleaseParser.isUpdateAvailable(installedVersion, release)
+                            foregroundChecks.edit {
+                                remove("attempted_at")
+                                if (available) remove("checked_at") else putLong("checked_at", checkedAt)
+                            }
+                            if (!available) {
                                 forgetDownload(readPendingDownload())
                                 pruneUpdateDirectory(keep = null)
                                 markUpToDate()
@@ -258,11 +291,11 @@ class AppUpdateManager internal constructor(
                         .onFailure {
                             _state.update {
                                 it.copy(
-                                    phase = AppUpdatePhase.ERROR,
+                                    phase = if (automaticAt != null) AppUpdatePhase.IDLE else AppUpdatePhase.ERROR,
                                     release = null,
                                     progress = 0f,
                                     waitingForNetwork = false,
-                                    error = AppUpdateError.CHECK,
+                                    error = if (automaticAt != null) null else AppUpdateError.CHECK,
                                 )
                             }
                         }

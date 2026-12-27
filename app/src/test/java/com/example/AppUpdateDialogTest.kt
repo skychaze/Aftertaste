@@ -110,8 +110,8 @@ class AppUpdateDialogTest {
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(24.dp)
-                            .frostedGlass(shape = RoundedCornerShape(28.dp), elevated = true),
-                        shape = RoundedCornerShape(28.dp),
+                            .frostedGlass(shape = RoundedCornerShape(22.dp), elevated = true),
+                        shape = RoundedCornerShape(22.dp),
                         color = colors.sheetSurface,
                         tonalElevation = 0.dp
                     ) {

@@ -99,7 +99,7 @@ Data quality:
 
 App updates:
 
-- Checks GitHub Releases for a newer APK and shows the installed version in an update dialog.
+- Checks GitHub Releases when the app comes to the foreground. After an up-to-date result it waits 24 hours. If the check fails, it can retry after 15 minutes. Open **App updates** for a manual check. Downloads and installation require your confirmation.
 - Downloads through Android DownloadManager with progress, survives app restarts, and resumes paused downloads.
 - Verifies size, the release sha256 digest when GitHub publishes one, package name, and signer before handing the APK to the Android installer.
 - Handles the unknown-sources setting round trip, then opens the package installer to finish the update.
@@ -373,7 +373,7 @@ App shows waiting and never tracks:
 
 Track shows wrong genre:
 
-- The first label is a local estimate. The cached or online result updates it when available. Tap the song in Genres to set an exact-song label.
+- Saved genres carry over to offline plays. A successful lookup applies to matching plays of the same normalized artist and title. A manual label takes priority. Tap the song in Genres to set an exact-song label.
 
 Artwork is blank:
 

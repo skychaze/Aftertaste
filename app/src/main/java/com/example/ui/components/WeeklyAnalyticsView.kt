@@ -3,11 +3,12 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,7 +21,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -82,7 +82,7 @@ fun HistoryHeader(
         Modifier.fillMaxWidth().testTag("last_seven_day_record_view"),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ProposalTitle("History", "Find a song. Revisit a listening day.")
+        ProposalTitle("History", "Search your tracks or browse by day.")
 
         OutlinedTextField(
             value = state.historyQuery,
@@ -135,9 +135,9 @@ fun HistoryHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        "${TimeFormatUtils.formatCompactDuration(total)} recorded",
+                        "${TimeFormatUtils.formatCompactDuration(total)} listened",
                         color = colors.textPrimary,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 20.sp,
@@ -174,32 +174,34 @@ fun HistoryHeader(
             // Compact visual activity spark-bar preview
             if (state.past7Days.isNotEmpty() && total > 0L) {
                 val maxSec = state.past7Days.maxOf { it.seconds }.coerceAtLeast(1L)
-                val sparkDays = state.past7Days.take(14).reversed()
+                val sparkDays = state.past7Days.asReversed()
+                val gap = when {
+                    sparkDays.size > 30 -> 1.dp
+                    sparkDays.size > 7 -> 2.dp
+                    else -> 4.dp
+                }
+                // One accessible control opens the date picker even for 90 narrow bars.
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(36.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                        .clickable(role = Role.Button, onClickLabel = "Browse days") { showDays = true }
+                        .semantics {
+                            contentDescription = "Daily listening, ${sparkDays.first().dateStr} to ${sparkDays.last().dateStr}"
+                        },
+                    horizontalArrangement = Arrangement.spacedBy(gap),
                     verticalAlignment = Alignment.Bottom,
                 ) {
                     sparkDays.forEach { day ->
-                        val isPeak = peakDay?.dateStr == day.dateStr
-                        val isSelected = day.dateStr == state.selectedHistoryDate
                         val ratio = (day.seconds.toFloat() / maxSec).coerceIn(0f, 1f)
+                        val barColor = when {
+                            day.dateStr == state.selectedHistoryDate -> colors.liveGreen
+                            day.dateStr == peakDay?.dateStr -> colors.primary
+                            day.seconds > 0L -> colors.primary.copy(alpha = 0.55f)
+                            else -> colors.trackBarBg
+                        }
                         Box(
-                            modifier = Modifier
-                                .weight(1f)
+                            Modifier.weight(1f)
                                 .height(maxOf(4.dp, (36f * ratio).dp))
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    when {
-                                        isSelected -> Brush.verticalGradient(listOf(colors.coralAccent, colors.primary))
-                                        isPeak -> Brush.verticalGradient(listOf(colors.cyanAccent, colors.primary))
-                                        day.seconds > 0L -> Brush.verticalGradient(
-                                            listOf(colors.primary.copy(alpha = 0.7f), colors.primary.copy(alpha = 0.35f))
-                                        )
-                                        else -> Brush.verticalGradient(listOf(colors.trackBarBg, colors.trackBarBg))
-                                    }
-                                )
-                                .clickable { onDaySelected(if (isSelected) null else day.dateStr) }
+                                .background(barColor, RoundedCornerShape(4.dp))
                         )
                     }
                 }
@@ -208,51 +210,56 @@ fun HistoryHeader(
 
         Column(Modifier.testTag("history_daily_chart_card")) {
             AnimatedVisibility(daysVisible) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                val days = state.past7Days.asReversed()
+                val selectedIndex = days.indexOfFirst { it.dateStr == state.selectedHistoryDate }
+                val dayList = rememberLazyListState()
+                LaunchedEffect(state.historyRange, selectedIndex, days.size) {
+                    if (days.isNotEmpty()) dayList.scrollToItem(if (selectedIndex >= 0) selectedIndex else days.lastIndex)
+                }
+                val max = days.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().testTag("history_days"),
+                    state = dayList,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val max = state.past7Days.maxOfOrNull { it.seconds }?.coerceAtLeast(1L) ?: 1L
-                    state.past7Days.forEach { day ->
-                        key(day.dateStr) {
-                            val selected = day.dateStr == state.selectedHistoryDate
-                            Column(
-                                Modifier.width(88.dp)
-                                    .frostedGlass(
-                                        shape = RoundedCornerShape(18.dp),
-                                        tint = if (selected) colors.primary else null,
-                                        elevated = selected,
-                                    )
-                                    .clickable(role = Role.Button) {
-                                        onDaySelected(if (selected) null else day.dateStr)
-                                    }
-                                    .padding(12.dp)
-                                    .testTag("history_day_${day.dateStr}")
-                                    .semantics(mergeDescendants = true) {
-                                        contentDescription =
-                                            "${prettyDayTitle(day.dateStr)}, ${TimeFormatUtils.formatCompactDuration(day.seconds)}"
-                                    },
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(day.dayLabel, color = colors.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                                Text(
-                                    day.dateStr.substring(5).replace('-', '/'),
-                                    color = colors.textPrimary,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                    items(days, key = { it.dateStr }) { day ->
+                        val selected = day.dateStr == state.selectedHistoryDate
+                        Column(
+                            Modifier.width(88.dp)
+                                .frostedGlass(
+                                    shape = RoundedCornerShape(18.dp),
+                                    tint = if (selected) colors.primary else null,
+                                    elevated = selected,
                                 )
-                                ProposalProgressBar(
-                                    day.seconds.toFloat() / max,
-                                    height = 5.dp,
-                                    color = if (selected) colors.coralAccent else colors.cyanAccent,
-                                )
-                                Text(
-                                    TimeFormatUtils.formatCompactDuration(day.seconds),
-                                    fontSize = 11.sp,
-                                    color = colors.textSecondary,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                                .clickable(role = Role.Button) {
+                                    onDaySelected(if (selected) null else day.dateStr)
+                                }
+                                .padding(12.dp)
+                                .testTag("history_day_${day.dateStr}")
+                                .semantics(mergeDescendants = true) {
+                                    contentDescription =
+                                        "${prettyDayTitle(day.dateStr)}, ${TimeFormatUtils.formatCompactDuration(day.seconds)}"
+                                },
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(day.dayLabel, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                day.dateStr.substring(5).replace('-', '/'),
+                                color = colors.textPrimary,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            ProposalProgressBar(
+                                day.seconds.toFloat() / max,
+                                height = 5.dp,
+                                color = if (selected) colors.coralAccent else colors.cyanAccent,
+                            )
+                            Text(
+                                TimeFormatUtils.formatCompactDuration(day.seconds),
+                                fontSize = 12.sp,
+                                color = colors.textSecondary,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
@@ -308,7 +315,7 @@ fun LazyListScope.historyTrackItems(
         item("history_tracks_header") {
             ProposalSectionHead(
                 if (state.historyQuery.isBlank()) "Your listening" else "Search results",
-                "${state.historyTracks.size} songs",
+                "${state.historyTracks.size} ${if (state.historyTracks.size == 1) "song" else "songs"}",
             )
         }
         itemsIndexed(

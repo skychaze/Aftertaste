@@ -1,6 +1,6 @@
 # Genres tab
 
-Small donut chart of listening time with "This month", "This year", and "All time" segmented scopes. The selected period total sits left of the donut with the scope label under it. Tapping a slice or genre row opens that genre's track list in a panel below the breakdown. Full-width rows show name, hours-and-minutes duration, and one-decimal share with a proportion bar. Empty state offers "Load Sample Genre Data".
+The summary shows the leading labelled genre, its listening time and share, and total time across all genres. Tap "Play listening recap" to open the story. Check that the ranked rows agree with the chart, including Unclassified.
 
 ## Sub-features
 
@@ -12,12 +12,12 @@ Small donut chart of listening time with "This month", "This year", and "All tim
 
 ## How to get to it (user POV)
 
-Tap `content-desc` "Genres" in the bottom navigation. Fresh install shows "No genre history yet" with "Load Sample Genre Data". After seeding from Insights, the tab is populated and the empty-state button is gone.
+Tap `content-desc` "Genres" in the bottom navigation. Fresh install shows "No listening in this period" with "Explore with sample history". After seeding from Insights, the tab is populated and the empty-state button is gone.
 
 ## Driving it with adb
 
-1. Switch to the tab, screencap (`genres-empty.png`). Empty state text: "No Genre History Yet".
-2. Seed (if empty): tap `text` "Load Sample Genre Data". Screencap after. If populated already, skip; seeding lives in the Yearly tab.
+1. Switch to the tab, screencap (`genres-empty.png`). Empty state text: "No listening in this period".
+2. Seed (if empty): tap `text` "Explore with sample history". Screencap after. If populated already, skip; seeding lives in the Yearly tab.
 3. Scope Month (verified): per-genre percentages match DB `WHERE month=<now>` shares to one decimal place (28.8/24.6/15.5/13.0/10.3/7.7 on seeded data); duration labels use compact minutes and hours.
 4. Scope Year / All (verified): Year matches DB `WHERE year=2026` shares (Hip-Hop 21.1%, Pop/Electronic 16.9% tie order may swap among exact ties); All equals Year when all data is in one year.
 5. Selected genre: tap a donut slice or genre row. Confirm the panel heading and track list both match the selected genre, then close the panel and select another genre.

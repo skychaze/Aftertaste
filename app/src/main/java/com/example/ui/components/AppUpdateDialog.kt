@@ -34,7 +34,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,8 +83,8 @@ fun AppUpdateDialog(manager: AppUpdateManager, onDismiss: () -> Unit) {
     val colors = WrappedTheme.colors
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(28.dp), elevated = true),
-            shape = RoundedCornerShape(28.dp),
+            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(22.dp), elevated = true),
+            shape = RoundedCornerShape(22.dp),
             color = colors.sheetSurface,
             tonalElevation = 0.dp,
         ) {
@@ -153,7 +152,7 @@ fun AppUpdateDialogContent(
             Text(
                 if (available) "A new version is ready to download." else presentation.status,
                 color = colors.textSecondary,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 lineHeight = 19.sp,
             )
         }
@@ -162,7 +161,7 @@ fun AppUpdateDialogContent(
             Text(
                 "Installed v${state.installed.versionName} (${state.installed.versionCode})",
                 color = colors.textMuted,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
             )
         }
 
@@ -198,7 +197,7 @@ fun AppUpdateDialogContent(
                 Text(
                     notes,
                     color = colors.textSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     lineHeight = 19.sp,
                     maxLines = 5,
                     overflow = TextOverflow.Ellipsis,
@@ -206,9 +205,9 @@ fun AppUpdateDialogContent(
             }
             Spacer(Modifier.height(18.dp))
             Text(
-                "Your listening history stays on this device. After downloading, Android will ask you to confirm installation.",
+                "Android will ask you to confirm installation. Your listening history stays on this device.",
                 color = colors.textSecondary,
-                fontSize = 11.sp,
+                fontSize = 13.sp,
                 lineHeight = 16.sp,
                 modifier =
                     Modifier.fillMaxWidth()
@@ -241,11 +240,11 @@ fun AppUpdateDialogContent(
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(14.dp),
             ) {
                 Text(
                     presentation.actionLabel,
-                    color = Color.White,
+                    color = colors.onPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -258,7 +257,7 @@ fun AppUpdateDialogContent(
             Text(
                 if (available) "Not now" else "Close",
                 color = colors.textSecondary,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
             )
         }
     }

@@ -184,6 +184,7 @@ class GenreResolutionTest {
 
     @Test fun luceneEscapingAndFallbackCacheTtlAreApplied() {
         assertEquals("""foo \"bar\" \\baz""", MusicGenreResolver.escapeLucenePhrase("""foo "bar" \baz"""))
+        assertEquals(86_400_000L, MusicGenreResolver.cacheTtlMs("v3_artist_cache"))
         assertEquals(86_400_000L, MusicGenreResolver.cacheTtlMs("v2_local"))
         assertEquals(86_400_000L, MusicGenreResolver.cacheTtlMs("v2_unknown"))
         assertEquals(2_592_000_000L, MusicGenreResolver.cacheTtlMs("v2_itunes"))
@@ -380,6 +381,36 @@ class GenreResolutionTest {
             assertEquals(0, repo.updateUnclassifiedSessionsForTrack("Artist B", "Song B", "Pop"))
             assertEquals("Pop", dao.getSessionById(s1)?.genre)
             assertEquals("Other", dao.getSessionById(s2)?.genre)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test fun onlineGenreUnifiesOfflinePlaysAndSurvivesReplay() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.musicTrackerDao()
+            val repo = MusicTrackerRepository(dao, db)
+            suspend fun play(artist: String) =
+                repo.startSession("2026-10-05", 2026, 10, "Song", artist, null, "Pop", null, "player")
+            val offline = play("Artist - Topic")
+            repo.updateSession(offline, 100_000L, 60L, null, true)
+            val before = dao.getSessionById(offline)!!
+            val other = play("Someone else")
+            val key = GenreTags.trackKey("Artist", "Song")!!
+            dao.putResolvedGenreIfNotManual(ResolvedGenreEntity(key, "Rock", 0.9, "v3_itunes", 1L))
+            assertEquals(before.copy(genre = "Rock"), dao.getSessionById(offline))
+            assertEquals("Pop", dao.getSessionById(other)?.genre)
+            val replay = play("Artist")
+            assertEquals("Rock", dao.getSessionById(replay)?.genre)
+            assertEquals("Rock", repo.updateSessionGenre(replay, "Pop"))
+            assertEquals("Rock", repo.updateSessionDetails(replay, "Song", "Artist", "", "Pop"))
+            val pending = play("")
+            repo.updateSessionArtist(pending, "Artist")
+            assertEquals(key, dao.getSessionById(pending)?.trackKey)
+            assertEquals("Rock", dao.getSessionById(pending)?.genre)
+            assertEquals(4, dao.getAllSessionsSync().size)
         } finally {
             db.close()
         }

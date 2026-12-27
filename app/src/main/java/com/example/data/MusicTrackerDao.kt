@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.tracker.GenreTags
 import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
@@ -114,6 +115,21 @@ interface MusicTrackerDao {
         resolvedAt: Long
     )
 
+    @Query("UPDATE playback_sessions SET genre = :genre WHERE trackKey = :key AND genre IS NOT :genre")
+    suspend fun updateTrackGenre(key: String, genre: String): Int
+
+    @Query("""
+        UPDATE playback_sessions SET genre = :genre WHERE trackKey = :key
+        AND (genre IS NULL OR TRIM(genre) = '' OR LOWER(TRIM(genre)) = 'other')
+    """)
+    suspend fun updateMissingGenre(key: String, genre: String): Int
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM playback_sessions WHERE trackKey = :key AND genre = :genre)
+        AND NOT EXISTS(SELECT 1 FROM resolved_genres WHERE trackKey = :key AND source = 'manual')
+    """)
+    suspend fun hasAutomaticGenre(key: String, genre: String): Boolean
+
     @Transaction
     suspend fun putResolvedGenreIfNotManual(result: ResolvedGenreEntity): String {
         val inserted = insertResolvedGenreIfAbsent(result)
@@ -126,7 +142,11 @@ interface MusicTrackerDao {
                 result.resolvedAt
             )
         }
-        return getResolvedGenre(result.trackKey)?.genre ?: result.genre
+        val saved = getResolvedGenre(result.trackKey) ?: return result.genre
+        if (!saved.trackKey.startsWith(GenreTags.ARTIST_CACHE_PREFIX) && saved.canApplyToHistory()) {
+            updateTrackGenre(saved.trackKey, saved.genre)
+        }
+        return saved.genre
     }
 
 
@@ -462,14 +482,14 @@ interface MusicTrackerDao {
     @Query("UPDATE playback_sessions SET artworkUrl = :artworkUrl WHERE id = :sessionId")
     suspend fun updateSessionArtwork(sessionId: Long, artworkUrl: String)
 
-    @Query("UPDATE playback_sessions SET artist = :artist WHERE id = :sessionId")
-    suspend fun updateSessionArtist(sessionId: Long, artist: String)
+    @Query("UPDATE playback_sessions SET artist = :artist, trackKey = :key WHERE id = :sessionId")
+    suspend fun updateSessionArtist(sessionId: Long, artist: String, key: String?)
 
     @Query("UPDATE playback_sessions SET playCount = playCount + :plays WHERE id = :sessionId")
     suspend fun incrementSessionPlayCount(sessionId: Long, plays: Int = 1)
 
-    @Query("UPDATE playback_sessions SET title = :title, artist = :artist, album = :album, genre = :genre, artworkUrl = COALESCE(:artworkUrl, artworkUrl) WHERE id = :sessionId")
-    suspend fun updateSessionDetails(sessionId: Long, title: String, artist: String, album: String, genre: String, artworkUrl: String? = null)
+    @Query("UPDATE playback_sessions SET title = :title, artist = :artist, trackKey = :key, album = :album, genre = :genre, artworkUrl = COALESCE(:artworkUrl, artworkUrl) WHERE id = :sessionId")
+    suspend fun updateSessionDetails(sessionId: Long, title: String, artist: String, album: String, genre: String, artworkUrl: String?, key: String?)
 
     @Query("UPDATE playback_sessions SET artist = '' WHERE LOWER(TRIM(COALESCE(artist, ''))) IN ('youtube music', 'waiting for youtube music', 'unknown artist')")
     suspend fun cleanPlaceholderArtists()
