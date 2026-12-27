@@ -295,7 +295,8 @@ fun HistoryHeader(
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
                 )
-                if (onOpenDay != null) {
+                val selectedDay = state.past7Days.firstOrNull { it.dateStr == date }
+                if (onOpenDay != null && selectedDay != null && selectedDay.seconds > 0L) {
                     TextButton(onClick = { onOpenDay(date) }) { Text("Timeline") }
                 }
                 IconButton(onClick = { onDaySelected(null) }) {

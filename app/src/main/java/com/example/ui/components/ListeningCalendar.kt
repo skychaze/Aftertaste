@@ -116,7 +116,7 @@ internal fun ListeningCalendar(
             Text("Longest run this month · ${calendar.longestRun} " +
                 if (calendar.longestRun == 1) "day" else "days",
                 color = colors.textSecondary, fontSize = 13.sp)
-            TextButton(onClick = { onOpenDay(peak.date) }) {
+            TextButton(onClick = { onOpenDay(peak.date) }, contentPadding = PaddingValues(vertical = 8.dp)) {
                 Text("Busiest day · $name · ${listeningDuration(peak.seconds)}")
             }
             if (pastDays.isNotEmpty()) {
@@ -180,7 +180,10 @@ internal fun JournalTimeline(entries: List<JournalEntry>, onSong: (UniqueTrackIt
         val peak = hours.maxByOrNull { it.value }!!
         Row(
             Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp)
-                .semantics { contentDescription = "Most session starts at ${peak.key}:00, ${peak.value} sessions" },
+                .semantics {
+                    val unit = if (peak.value == 1) "session" else "sessions"
+                    contentDescription = "Most session starts at ${peak.key}:00, ${peak.value} $unit"
+                },
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {

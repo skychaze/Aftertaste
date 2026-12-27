@@ -1,38 +1,38 @@
 package com.example
 
+import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.unit.dp
-import com.example.ui.theme.WrappedTheme
-import com.github.takahirom.roborazzi.captureRoboImage
-import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import android.content.Context
+import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AppDatabase
 import com.example.data.DailyStatEntity
 import com.example.data.PlaybackSessionEntity
-import com.example.ui.journalQueryStart
-import com.example.ui.previousListeningSeconds
-import com.example.ui.components.DayJournalSheet
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import com.example.ui.AnalyticsUiState
 import com.example.ui.DayChartItem
+import com.example.ui.components.DayJournalSheet
+import com.example.ui.components.HistoryHeader
 import com.example.ui.components.JournalTimeline
 import com.example.ui.components.ListeningCalendar
 import com.example.ui.components.WeeklyAnalyticsView
 import com.example.ui.dayJournal
+import com.example.ui.journalQueryStart
 import com.example.ui.listeningMonth
+import com.example.ui.previousListeningSeconds
 import com.example.ui.theme.MyApplicationTheme
+import com.example.ui.theme.WrappedTheme
+import com.github.takahirom.roborazzi.captureRoboImage
 import java.util.TimeZone
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -40,6 +40,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36], qualifiers = "en-rUS-w360dp-h800dp-mdpi")
@@ -169,7 +170,7 @@ class ListeningJournalTest {
         }
         compose.setContent {
             MyApplicationTheme(darkTheme = false) {
-                Column(Modifier.background(WrappedTheme.colors.canvasBase).padding(12.dp)) {
+                Column(Modifier.background(WrappedTheme.colors.canvasBase).padding(20.dp)) {
                     ListeningCalendar(2024, 2, month, date) {}
                 }
             }
@@ -191,6 +192,27 @@ class ListeningJournalTest {
             }
         }
         compose.onRoot().captureRoboImage(filePath = "src/test/screenshots/timeline.png")
+    }
+
+    @Test
+    fun historyOnlyOffersTimelineForDaysWithListening() {
+        val seconds = androidx.compose.runtime.mutableLongStateOf(0L)
+        var opened: String? = null
+        compose.setContent {
+            MyApplicationTheme {
+                HistoryHeader(
+                    AnalyticsUiState(
+                        selectedHistoryDate = date,
+                        past7Days = listOf(DayChartItem(date, "Thu", 29, seconds.longValue, 0, true)),
+                    ),
+                    {}, {}, {}, {}, onOpenDay = { opened = it },
+                )
+            }
+        }
+        compose.onNodeWithText("Timeline").assertDoesNotExist()
+        compose.runOnIdle { seconds.longValue = 15L }
+        compose.onNodeWithText("Timeline").performClick()
+        compose.runOnIdle { assertEquals(date, opened) }
     }
 
     @Test
