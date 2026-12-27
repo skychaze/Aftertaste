@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/skychaze/Aftertaste/compare/v1.3.1...v1.3.2) (2026-12-27)
+
+
+### Features
+
+* add draggable glass tabs, listening calendar and hourly history ([#57](https://github.com/skychaze/Aftertaste/issues/57)) ([88ff6c0](https://github.com/skychaze/Aftertaste/commit/88ff6c06c17b61649667fa4744143ef467ed4010))
+
 ## [1.3.1](https://github.com/skychaze/Aftertaste/compare/v1.3.0...v1.3.1) (2026-12-27)
 
 
