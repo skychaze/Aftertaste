@@ -1,9 +1,13 @@
 package com.example.ui
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import com.example.ui.theme.WrappedColors
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,7 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -60,13 +64,21 @@ internal fun ListeningTabs(current: TrackerTab, onSelect: (TrackerTab) -> Unit) 
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val active by rememberUpdatedState(current)
     val select by rememberUpdatedState(onSelect)
-    var dragPosition by remember { mutableStateOf<Float?>(null) }
-    val position = animateFloatAsState(
-        targetValue = dragPosition ?: current.ordinal.toFloat(),
-        animationSpec = if (dragPosition != null) snap() else spring(dampingRatio = 0.86f, stiffness = 520f),
-        label = "Listening destination",
-    )
-    // Keep the contrasting foreground over the pill even during a multi-tab jump.
+    val animated = remember { Animatable(current.ordinal.toFloat()) }
+    var dragging by remember { mutableStateOf(false) }
+    var finger by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Pointer moves invalidate drawing only. Start one spring on release or tap.
+    var settlingFromDrag by remember { mutableStateOf(false) }
+    LaunchedEffect(current, dragging) {
+        if (dragging) {
+            settlingFromDrag = true
+        } else {
+            if (settlingFromDrag) animated.snapTo(finger)
+            settlingFromDrag = false
+            animated.animateTo(current.ordinal.toFloat(), spring(dampingRatio = 0.86f, stiffness = 520f))
+        }
+    }
+    val position = remember { derivedStateOf { if (dragging || settlingFromDrag) finger else animated.value } }
     val highlighted by remember { derivedStateOf { position.value.roundToInt() } }
     Row(
         Modifier
@@ -74,8 +86,8 @@ internal fun ListeningTabs(current: TrackerTab, onSelect: (TrackerTab) -> Unit) 
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .fillMaxWidth()
             .clip(CircleShape)
-            .background(colors.navSurface)
-            .border(1.dp, colors.navInk.copy(alpha = 0.22f), CircleShape)
+            .glassDock(colors)
+            .border(1.dp, Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.92f), CircleShape)
             .padding(5.dp)
             .selectableGroup()
             .pointerInput(rtl) {
@@ -83,31 +95,23 @@ internal fun ListeningTabs(current: TrackerTab, onSelect: (TrackerTab) -> Unit) 
                 var previous: TrackerTab? = null
                 detectHorizontalDragGestures(
                     onDragStart = { previous = active },
-                    onDragEnd = { dragPosition = null },
-                    onDragCancel = { dragPosition = null },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
                     onHorizontalDrag = { change, _ ->
                         if (size.width <= 0) return@detectHorizontalDragGestures
                         change.consume()
                         val last = TrackerTab.entries.lastIndex.toFloat()
                         val slot = (change.position.x / size.width *
                             TrackerTab.entries.size - 0.5f).coerceIn(0f, last)
-                        dragPosition = if (rtl) last - slot else slot
+                        finger = if (rtl) last - slot else slot
+                        dragging = true
                         val next = tabAt(change.position.x, size.width, rtl)
                         if (next != previous) select(next)
                         previous = next
                     },
                 )
             }
-            .drawBehind {
-                val width = size.width / TrackerTab.entries.size
-                val slot = if (rtl) TrackerTab.entries.lastIndex - position.value else position.value
-                drawRoundRect(
-                    colors.tabHighlight,
-                    Offset(width * slot.coerceIn(0f, TrackerTab.entries.lastIndex.toFloat()), 0f),
-                    Size(width, size.height),
-                    CornerRadius(size.height / 2),
-                )
-            },
+            .glassLens(colors, rtl) { position.value },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TrackerTab.entries.forEach { tab ->
@@ -153,3 +157,41 @@ internal fun ListeningTabs(current: TrackerTab, onSelect: (TrackerTab) -> Unit) 
         }
     }
 }
+
+// Use local gradients instead of sampling or blurring the scrolling list behind the dock.
+private fun Modifier.glassDock(colors: WrappedColors) = drawWithCache {
+    val rim = if (colors.isDark) Color(0xFF594337) else Color(0xFFFFF3E6)
+    val edge = if (colors.isDark) Color(0xFF503540) else Color(0xFFEBC5BF)
+    val base = Brush.linearGradient(listOf(rim, colors.navSurface, edge))
+    val sheen = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.44f), Color.Transparent),
+        endY = size.height * 0.56f,
+    )
+    onDrawBehind {
+        drawRect(base)
+        drawRect(sheen)
+    }
+}
+
+private fun Modifier.glassLens(colors: WrappedColors, rtl: Boolean, position: () -> Float) =
+    drawWithCache {
+        val width = size.width / TrackerTab.entries.size
+        val lens = Size(width, size.height)
+        val radius = CornerRadius(size.height / 2)
+        val fill = Brush.verticalGradient(
+            listOf(Color(0xFFFFF4E6), colors.tabHighlight, Color(0xFFFFD9BB)),
+            endY = size.height,
+        )
+        val stroke = Stroke(1.dp.toPx())
+        val shadow = Color(0x38733820)
+        val shadowOffset = Offset(0f, 2.dp.toPx())
+        val last = TrackerTab.entries.lastIndex.toFloat()
+        onDrawBehind {
+            val slot = position().coerceIn(0f, last)
+            translate(left = width * if (rtl) last - slot else slot) {
+                drawRoundRect(shadow, shadowOffset, lens, radius)
+                drawRoundRect(fill, size = lens, cornerRadius = radius)
+                drawRoundRect(Color.White, size = lens, cornerRadius = radius, style = stroke)
+            }
+        }
+    }

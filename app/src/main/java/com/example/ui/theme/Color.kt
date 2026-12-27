@@ -36,8 +36,8 @@ data class WrappedColors(
     val trackBarBg: Color,
     val divider: Color,
     val goalSurface: Color,
-    val navSurface: Color = Color(0xFF30231F),
-    val navInk: Color = Color(0xFFFFF7EF),
+    val navSurface: Color,
+    val navInk: Color,
     val tabHighlight: Color = Color(0xFFFFB78F),
     val tabInk: Color = Color(0xFF39190E),
     val navSelectedPill: Color,
@@ -66,6 +66,7 @@ val DarkWrappedColors = WrappedColors(
     trackBarBg = Color(0xFF554238),
     divider = Color(0xFF46362F),
     navSurface = Color(0xFF392B25),
+    navInk = Color(0xFFFFF7EF),
     navSelectedPill = Color(0xFF59301F),
     sheetSurface = Color(0xFF291F1A),
     scrim = Color(0x9905050A),
@@ -73,6 +74,8 @@ val DarkWrappedColors = WrappedColors(
 
 val LightWrappedColors = WrappedColors(
     isDark = false,
+    navSurface = Color(0xFFFFE0C6),
+    navInk = Color(0xFF41232A),
     goalSurface = Color(0xFFFBE4CE),
     canvasBase = Color(0xFFFFF8EE),
     glassSurface = Color(0xFFFFFDF9),
