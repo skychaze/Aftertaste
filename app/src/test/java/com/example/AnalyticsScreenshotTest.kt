@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -17,6 +18,8 @@ import com.example.ui.DayChartItem
 import com.example.ui.GenreAnalyticsData
 import com.example.ui.GenreScope
 import com.example.ui.GenreSliceData
+import com.example.ui.ListeningTabs
+import com.example.ui.TrackerTab
 import com.example.ui.Milestone
 import com.example.ui.MonthChartItem
 import com.example.ui.TodayTrackFeedItem
@@ -69,7 +72,14 @@ class AnalyticsScreenshotTest {
     }
 
     @Test
-    fun dailyListeningScreenshot() {
+    fun dailyListeningScreenshot() = captureToday(true, "daily-listening")
+
+    @Test
+    fun lightDailyListeningScreenshot() = captureToday(false, "daily-listening-light")
+
+    private fun captureToday(dark: Boolean, name: String) {
+        cacheTransparentArtwork("The Weeknd", "Blinding Lights")
+        cacheTransparentArtwork("Prateek Kuhad", "Kasoor")
         val state =
             sampleState()
                 .copy(
@@ -112,19 +122,24 @@ class AnalyticsScreenshotTest {
                         ),
                 )
         composeTestRule.setContent {
-            AnalyticsScreenshotFrame {
-                DailyListeningView(
-                    state = state,
-                    onSetDailyGoal = {},
-                    onOpenYtMusic = {},
-                    dateLabel = "Sunday, 4 October",
-                )
+            MyApplicationTheme(darkTheme = dark) {
+                Column(Modifier.fillMaxSize().background(com.example.ui.theme.WrappedTheme.colors.canvasBase)) {
+                    Box(Modifier.weight(1f).padding(20.dp)) {
+                        DailyListeningView(
+                            state = state,
+                            onSetDailyGoal = {},
+                            onOpenYtMusic = {},
+                            dateLabel = "Sunday, 4 October",
+                        )
+                    }
+                    ListeningTabs(TrackerTab.DAILY) {}
+                }
             }
         }
 
         composeTestRule
             .onRoot()
-            .captureRoboImage(filePath = "src/test/screenshots/daily-listening.png")
+            .captureRoboImage(filePath = "src/test/screenshots/$name.png")
     }
 
     @Test

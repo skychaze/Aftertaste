@@ -55,7 +55,7 @@ fun WeekdayListeningView(
             .testTag("weekday_listening"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Listening by weekday", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = colors.textPrimary)
+        Text("Listening by weekday", fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, fontSize = 22.sp, fontWeight = FontWeight.Normal, color = colors.textPrimary)
         Text("Total listening time in $year", fontSize = 13.sp, color = colors.textSecondary)
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val dayWidth = maxOf(48.dp, (maxWidth - 24.dp) / 7)

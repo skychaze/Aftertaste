@@ -134,6 +134,7 @@ fun AppUpdateDialogContent(
         Text(
             if (available) "Update AfterTaste" else "App updates",
             color = colors.textPrimary,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontSize = 23.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.5).sp,

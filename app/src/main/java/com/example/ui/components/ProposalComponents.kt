@@ -62,8 +62,9 @@ fun ProposalTitle(
                 title,
                 modifier = Modifier.weight(1f).semantics { heading() },
                 color = colors.textPrimary,
-                fontSize = 30.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontSize = 32.sp,
+                fontWeight = FontWeight.Normal,
                 letterSpacing = (-1.1).sp,
             )
             status?.invoke()
@@ -123,13 +124,13 @@ fun ProposalProgressBar(
     modifier: Modifier = Modifier,
     height: androidx.compose.ui.unit.Dp = 7.dp,
     color: Color = WrappedTheme.colors.primary,
+    trackColor: Color = WrappedTheme.colors.trackBarBg,
 ) {
-    val colors = WrappedTheme.colors
     LinearProgressIndicator(
         progress = { progress.coerceIn(0f, 1f) },
         modifier = modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)),
         color = color,
-        trackColor = colors.trackBarBg,
+        trackColor = trackColor,
         drawStopIndicator = {},
     )
 }
@@ -197,8 +198,9 @@ fun ProposalSectionHead(
             title,
             modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
             color = colors.textPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontSize = 22.sp,
+            fontWeight = FontWeight.Normal,
             letterSpacing = (-0.4).sp,
         )
         Text(count, color = colors.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)

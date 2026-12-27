@@ -58,7 +58,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 
-private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF101116), color, 0.35f)
+private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF191311), color, 0.35f)
 
 private enum class WrappedSlide {
     INTRO,
@@ -102,7 +102,7 @@ fun WrappedStoryModal(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF07070E))
+                .background(Color(0xFF140E0B))
                 .testTag("wrapped_story_modal")
         ) {
             HorizontalPager(
@@ -273,12 +273,12 @@ private fun WrappedSlideSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val gradient = when (slide) {
-        WrappedSlide.INTRO -> listOf(Color(0xFF393260), Color(0xFF232238), Color(0xFF101116))
-        WrappedSlide.TOP_GENRE -> listOf(androidx.compose.ui.graphics.lerp(Color(0xFF101116), topGenreColor, 0.32f), Color(0xFF1B1035), Color(0xFF0B0A14))
-        WrappedSlide.PALETTE -> listOf(Color(0xFF0A2438), Color(0xFF1E1B4B), Color(0xFF0A0A12))
-        WrappedSlide.DAYPART -> listOf(Color(0xFF3B0E2B), Color(0xFF1A1038), Color(0xFF090912))
-        WrappedSlide.OBSESSION -> listOf(Color(0xFF3E180B), Color(0xFF281038), Color(0xFF0B0A14))
-        WrappedSlide.POSTER -> listOf(Color(0xFF1A0B2E), Color(0xFF0C1829), Color(0xFF07070E))
+        WrappedSlide.INTRO -> listOf(Color(0xFF783F2C), Color(0xFF40271E), Color(0xFF191311))
+        WrappedSlide.TOP_GENRE -> listOf(androidx.compose.ui.graphics.lerp(Color(0xFF191311), topGenreColor, 0.32f), Color(0xFF37211A), Color(0xFF160F0D))
+        WrappedSlide.PALETTE -> listOf(Color(0xFF0A2438), Color(0xFF243336), Color(0xFF191311))
+        WrappedSlide.DAYPART -> listOf(Color(0xFF3B0E2B), Color(0xFF402121), Color(0xFF191311))
+        WrappedSlide.OBSESSION -> listOf(Color(0xFF3E180B), Color(0xFF442B20), Color(0xFF160F0D))
+        WrappedSlide.POSTER -> listOf(Color(0xFF40271E), Color(0xFF241915), Color(0xFF140E0B))
     }
     Column(
         modifier = Modifier
@@ -326,6 +326,7 @@ private fun IntroSlide(
         Text(
             "Your listening time",
             color = Color.White,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontSize = 36.sp,
             lineHeight = 42.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -343,6 +344,7 @@ private fun IntroSlide(
                 Text(
                     TimeFormatUtils.formatCompactDuration(animatedSeconds),
                     color = WrappedLime,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                     fontSize = 54.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = (-2).sp,
@@ -379,6 +381,7 @@ private fun TopGenreSlide(
         Text(
             leader.genreName,
             color = Color.White,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontSize = 46.sp,
             lineHeight = 50.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -391,6 +394,7 @@ private fun TopGenreSlide(
             Text(
                 String.format(Locale.getDefault(), "%.0f%%", animatedPct),
                 color = WrappedLime,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                 fontSize = 48.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
@@ -418,6 +422,7 @@ private fun PaletteSlide(
         Text(
             "Your most played genres",
             color = Color.White,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontSize = 30.sp,
             lineHeight = 36.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -487,6 +492,7 @@ private fun DaypartSlide(
         Text(
             "You listen most during $peak.",
             color = Color.White,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -556,6 +562,7 @@ private fun ObsessionSlide(
         Text(
             "Your most played music",
             color = Color.White,
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
             fontSize = 32.sp,
             lineHeight = 38.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -628,7 +635,7 @@ private fun PosterSlide(
                 .clip(RoundedCornerShape(30.dp))
                 .background(
                     Brush.linearGradient(
-                        listOf(posterTint(primaryColor), Color(0xFF1D103F), Color(0xFF0D0D1A))
+                        listOf(posterTint(primaryColor), Color(0xFF3D261D), Color(0xFF191311))
                     )
                 )
                 .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(30.dp))
@@ -642,7 +649,7 @@ private fun PosterSlide(
             profile.persona?.let { persona ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(persona.badge, color = WrappedCyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                    Text(persona.title, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)
+                    Text(persona.title, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)
                 }
             }
             if (top3.isNotEmpty()) {
@@ -687,7 +694,7 @@ private fun PosterSlide(
             onClick = onShare,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(26.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = WrappedLime, contentColor = Color(0xFF0A0A12)),
+            colors = ButtonDefaults.buttonColors(containerColor = WrappedLime, contentColor = Color(0xFF191311)),
         ) {
             Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -729,7 +736,7 @@ private suspend fun shareWrappedPoster(
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
                     0f, 0f, width.toFloat(), height.toFloat(),
-                    intArrayOf(primaryColor, 0xFF1A0F3B.toInt(), 0xFF090912.toInt()),
+                    intArrayOf(primaryColor, 0xFF3D261D.toInt(), 0xFF191311.toInt()),
                     floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP,
                 )
@@ -754,15 +761,15 @@ private suspend fun shareWrappedPoster(
             val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFFFFFFF.toInt()
                 textSize = 72f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             }
             val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFE2E6FF.toInt()
+                color = 0xFFFFF4EB.toInt()
                 textSize = 42f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
             val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFB0B6D6.toInt()
+                color = 0xFFC3AB9E.toInt()
                 textSize = 32f
             }
 

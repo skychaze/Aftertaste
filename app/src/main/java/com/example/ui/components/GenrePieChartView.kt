@@ -155,7 +155,7 @@ fun GenrePieChartCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .frostedGlass(shape = RoundedCornerShape(20.dp), tint = auraPrimary, elevated = true)
+                    .frostedGlass(shape = FeatureShape, tint = auraPrimary, elevated = true)
             ) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -171,6 +171,7 @@ fun GenrePieChartCard(
                                 leader?.genreName ?: "Unclassified",
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                                 fontSize = 27.sp,
                                 lineHeight = 32.sp,
                                 fontWeight = FontWeight.ExtraBold,

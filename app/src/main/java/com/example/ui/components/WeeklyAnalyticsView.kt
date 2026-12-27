@@ -70,6 +70,7 @@ fun HistoryHeader(
     onDaySelected: (String?) -> Unit,
     onQueryChanged: (String) -> Unit,
     onSortSelected: (HistorySort) -> Unit,
+    onOpenDay: ((String) -> Unit)? = null,
 ) {
     val colors = WrappedTheme.colors
     var showDays by rememberSaveable { mutableStateOf(false) }
@@ -109,7 +110,7 @@ fun HistoryHeader(
                 focusedLabelColor = colors.primary,
                 unfocusedLabelColor = colors.textSecondary,
             ),
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(28.dp),
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
@@ -126,7 +127,7 @@ fun HistoryHeader(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(22.dp), tint = colors.cyanAccent)
+                .frostedGlass(shape = FeatureShape, tint = colors.primary)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -169,6 +170,20 @@ fun HistoryHeader(
                         fontWeight = FontWeight.Bold,
                     )
                 }
+            }
+
+            state.previousPeriodSeconds?.let { previous ->
+                val difference = total - previous
+                val change = when {
+                    difference == 0L -> "Same listening time as"
+                    difference > 0L -> "${listeningDuration(difference)} more than"
+                    else -> "${listeningDuration(-difference)} less than"
+                }
+                Text(
+                    "$change the previous ${state.historyRange.days} days",
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                )
             }
 
             // Compact visual activity spark-bar preview
@@ -280,6 +295,10 @@ fun HistoryHeader(
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
                 )
+                val selectedDay = state.past7Days.firstOrNull { it.dateStr == date }
+                if (onOpenDay != null && selectedDay != null && selectedDay.seconds > 0L) {
+                    TextButton(onClick = { onOpenDay(date) }) { Text("Timeline") }
+                }
                 IconButton(onClick = { onDaySelected(null) }) {
                     Icon(Icons.Default.Close, "Show all days", tint = colors.textPrimary)
                 }

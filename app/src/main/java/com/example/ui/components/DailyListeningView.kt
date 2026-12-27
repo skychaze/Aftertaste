@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -125,12 +124,15 @@ fun DailyListeningView(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .frostedGlass(
-                    shape = RoundedCornerShape(18.dp),
-                    tint = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    when {
+                        goalProgress >= 1f -> colors.liveGreen.copy(alpha = 0.14f)
+                        else -> colors.goalSurface
+                    }
                 )
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -159,8 +161,8 @@ fun DailyListeningView(
 
             ProposalTotal(
                 formatTodayTrackingDuration(totalSeconds),
-                numberSize = 38.sp,
-                unitSize = 19.sp,
+                numberSize = 32.sp,
+                unitSize = 16.sp,
             )
 
             Row(
@@ -186,6 +188,7 @@ fun DailyListeningView(
             ProposalProgressBar(
                 progress = animatedProgress,
                 height = 8.dp,
+                trackColor = colors.textMuted.copy(alpha = 0.62f),
                 color = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
             )
 
@@ -215,15 +218,13 @@ fun DailyListeningView(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (chosen) colors.primary.copy(alpha = 0.22f)
-                                    else colors.trackBarBg.copy(alpha = 0.5f)
-                                ),
+                                .border(1.dp, colors.textMuted, RoundedCornerShape(12.dp))
+                                .background(if (chosen) colors.primary else colors.glassSurface),
                             contentPadding = PaddingValues(horizontal = 2.dp),
                         ) {
                             Text(
                                 text = "${targetMins}m",
-                                color = if (chosen) (if (colors.isDark) Color.White else colors.primary) else colors.textSecondary,
+                                color = if (chosen) colors.onPrimary else colors.textSecondary,
                                 fontSize = 13.sp,
                                 fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.Medium,
                             )

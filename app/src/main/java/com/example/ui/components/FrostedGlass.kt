@@ -54,6 +54,8 @@ fun WrappedAmbientBackdrop(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize().background(WrappedTheme.colors.canvasBase))
 }
 
+val FeatureShape = RoundedCornerShape(28.dp, 28.dp, 28.dp, 10.dp)
+
 @Composable
 fun Modifier.frostedGlass(
     shape: Shape = RoundedCornerShape(24.dp),

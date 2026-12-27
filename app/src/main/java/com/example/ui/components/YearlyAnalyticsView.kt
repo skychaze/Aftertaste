@@ -38,6 +38,7 @@ fun YearlyAnalyticsView(
     onSelectYear: (Int) -> Unit,
     onSeedData: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDay: (String) -> Unit = {},
 ) {
     val colors = WrappedTheme.colors
     var yearPickerOpen by remember { mutableStateOf(false) }
@@ -97,7 +98,7 @@ fun YearlyAnalyticsView(
         // Annual total
         Box(
             Modifier.fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(20.dp), tint = colors.primary, elevated = true)
+                .frostedGlass(shape = FeatureShape, tint = colors.primary, elevated = true)
         ) {
             Column(
                 Modifier.fillMaxWidth().padding(22.dp),
@@ -218,6 +219,7 @@ fun YearlyAnalyticsView(
                     )
                 }
             }
+            ListeningCalendar(state.selectedYear, selectedMonth, state.listeningByDate, state.todayDate, onOpenDay)
             if (state.weekdaySeconds.sum() > 0L) {
                 WeekdayListeningView(
                     year = state.selectedYear,

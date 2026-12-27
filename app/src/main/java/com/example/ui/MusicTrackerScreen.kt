@@ -23,23 +23,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Equalizer
-import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +52,7 @@ import com.example.tracker.GenreTags
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateHeaderAction
 import com.example.ui.components.DailyListeningView
+import com.example.ui.components.DayJournalSheet
 import com.example.ui.components.GenrePieChartCard
 import com.example.ui.components.HistoryHeader
 import com.example.ui.components.MiniPlaybackBar
@@ -86,6 +76,7 @@ fun MusicTrackerScreen(
     val context = LocalContext.current
     val state by viewModel.analyticsState.collectAsStateWithLifecycle()
     val updateState by updateManager.state.collectAsStateWithLifecycle()
+    var journalDate by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTrack by remember { mutableStateOf<UniqueTrackItem?>(null) }
     val scrollStates = TrackerTab.entries.map { rememberLazyListState() }
     val tabStateHolder = rememberSaveableStateHolder()
@@ -121,55 +112,7 @@ fun MusicTrackerScreen(
                             { viewModel.selectTab(TrackerTab.DAILY) },
                         )
                     }
-                    NavigationBar(
-                        containerColor = colors.navSurface,
-                        tonalElevation = 0.dp,
-                    ) {
-                        TrackerTab.entries.forEach { tab ->
-                            val selected = state.selectedTab == tab
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector =
-                                            when (tab) {
-                                                TrackerTab.DAILY ->
-                                                    if (selected) Icons.Filled.Headphones
-                                                    else Icons.Outlined.Headphones
-                                                TrackerTab.HISTORY ->
-                                                    if (selected) Icons.AutoMirrored.Filled.QueueMusic
-                                                    else Icons.AutoMirrored.Outlined.QueueMusic
-                                                TrackerTab.INSIGHTS ->
-                                                    if (selected) Icons.Filled.Equalizer
-                                                    else Icons.Outlined.Equalizer
-                                                TrackerTab.GENRES ->
-                                                    if (selected) Icons.Filled.Album
-                                                    else Icons.Outlined.Album
-                                            },
-                                        contentDescription = null,
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        tab.label,
-                                        fontSize = 12.sp,
-                                        fontWeight =
-                                            if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    )
-                                },
-                                colors =
-                                    NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colors.primary,
-                                        selectedTextColor = colors.primary,
-                                        indicatorColor = colors.navSelectedPill,
-                                        unselectedIconColor = colors.textMuted,
-                                        unselectedTextColor = colors.textMuted,
-                                    ),
-                            )
-                        }
-                    }
+                    ListeningTabs(state.selectedTab, viewModel::selectTab)
                 }
             },
         ) { innerPadding ->
@@ -210,8 +153,9 @@ fun MusicTrackerScreen(
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             color = colors.textPrimary,
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 25.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                            fontWeight = FontWeight.Normal,
                             letterSpacing = (-0.5).sp,
                         )
                     }
@@ -270,6 +214,7 @@ fun MusicTrackerScreen(
                             viewModel::selectHistoryDate,
                             viewModel::setHistoryQuery,
                             viewModel::selectHistorySort,
+                            onOpenDay = { journalDate = it },
                         )
                     }
                 }
@@ -297,6 +242,7 @@ fun MusicTrackerScreen(
                                         state,
                                         viewModel::selectYear,
                                         viewModel::seedSampleData,
+                                        onOpenDay = { journalDate = it },
                                     )
                                 TrackerTab.GENRES ->
                                     GenrePieChartCard(
@@ -343,9 +289,16 @@ fun MusicTrackerScreen(
     }
     }
 
+    journalDate?.let { date ->
+        val journal = remember(date, viewModel) { viewModel.journalFor(date) }
+        val entries by journal.collectAsStateWithLifecycle(initialValue = null)
+        DayJournalSheet(date, entries, { journalDate = null }) { selectedTrack = it }
+    }
+
     selectedTrack?.let {
         TrackDetailsDialog(
             it, { selectedTrack = null }, viewModel::setTrackGenre, state.existingGenres,
+            sessionDetails = journalDate != null,
             isLiked = GenreTags.trackKey(it.artist, it.title)?.let { key -> key in likedKeys } == true,
             onLikeChanged = { liked -> viewModel.setTrackLiked(it.title, it.artist, it.artworkUrl, liked) },
         )

@@ -139,8 +139,8 @@ fun NowPlayingCard(
     Column(
         modifier
             .fillMaxWidth()
-            .frostedGlass(shape = RoundedCornerShape(22.dp), tint = genreAccent, elevated = true)
-            .padding(20.dp)
+            .frostedGlass(shape = FeatureShape, tint = genreAccent, elevated = true)
+            .padding(14.dp)
             .testTag("now_playing_card"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -190,22 +190,23 @@ fun NowPlayingCard(
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             TrackArtwork(
                 state.trackTitle,
                 state.artist,
                 state.artworkUrl,
-                Modifier.size(76.dp),
+                Modifier.size(if (hasTrack) 104.dp else 64.dp),
                 color = genreAccent.copy(alpha = 0.28f),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     if (hasTrack) state.trackTitle else "Play a song in YouTube Music",
                     color = colors.textPrimary,
-                    fontSize = 20.sp,
-                    lineHeight = 26.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
+                    fontWeight = FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -333,9 +334,10 @@ fun NowPlayingCard(
                     onClick = { onPlaybackCommand(com.example.tracker.PlaybackCommand.PLAY_PAUSE) },
                     enabled = state.playbackControls.canPlayPause,
                     colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = genreAccent,
+                        containerColor = colors.primary,
                         contentColor = colors.onPrimary,
                     ),
+                    shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.size(60.dp),
                 ) {
                     Icon(
