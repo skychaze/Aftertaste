@@ -77,7 +77,10 @@ internal fun ListeningTabs(current: TrackerTab, onSelect: (TrackerTab) -> Unit) 
     LaunchedEffect(if (dragging) null else current, release) {
         if (dragging) return@LaunchedEffect
         if (!finger.isNaN()) {
-            animated.snapTo(finger)
+            val anchor = finger
+            val generation = release
+            animated.snapTo(anchor)
+            if (dragging || generation != release || finger != anchor) return@LaunchedEffect
             finger = Float.NaN
         }
         val target = current.ordinal.toFloat()

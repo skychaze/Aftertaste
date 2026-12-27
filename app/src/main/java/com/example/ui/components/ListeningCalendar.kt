@@ -51,17 +51,21 @@ internal fun ListeningCalendar(
     }
     var lastPick by rememberSaveable(year, month) { mutableStateOf<String?>(null) }
     val name = remember(peak.date) { journalDate(peak.date) }
+    val monthLabel = remember(year, month) {
+        val day = SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(peak.date)
+        SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(requireNotNull(day))
+    }
     Column(
         Modifier.fillMaxWidth().frostedGlass(FeatureShape).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            ProposalSectionHead("Listening calendar", peak.date.take(7))
+            ProposalSectionHead("Listening calendar", monthLabel)
             Text("Tap a shaded day to see its songs. Deeper color means more time.",
                 color = colors.textSecondary, fontSize = 13.sp)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val cell = maxOf(48.dp, maxWidth / 7)
+            val cell = maxOf(40.dp, maxWidth / 7)
             Column(Modifier.horizontalScroll(rememberScrollState())) {
                 Row {
                     listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su").forEach {
@@ -167,9 +171,11 @@ internal fun JournalTimeline(entries: List<JournalEntry>, onSong: (UniqueTrackIt
     var selected by rememberSaveable { mutableStateOf<Int?>(null) }
     val hours = remember(entries) { entries.mapNotNull { it.hour }.groupingBy { it }.eachCount().toSortedMap() }
     val hour = selected?.takeIf { it in hours }
+    LaunchedEffect(hour, selected) { if (hour == null) selected = null }
     val visible = remember(entries, hour) { if (hour == null) entries else entries.filter { it.hour == hour } }
     val duration = remember(visible) { listeningDuration(visible.sumOf { it.song.totalSeconds }) }
-    Text("Session starts · $duration listened", color = colors.textSecondary, fontSize = 14.sp)
+    val heading = if (hours.isEmpty()) "Continued from an earlier day" else "Session starts"
+    Text("$heading · $duration listened", color = colors.textSecondary, fontSize = 14.sp)
     if (hours.isNotEmpty()) {
         val peak = hours.maxByOrNull { it.value }!!
         Row(

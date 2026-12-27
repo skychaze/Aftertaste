@@ -1,5 +1,6 @@
 package com.example.ui
 
+import com.example.data.DailyStatEntity
 import com.example.data.PlaybackSessionDurations
 import com.example.data.PlaybackSessionEntity
 import java.text.SimpleDateFormat
@@ -7,7 +8,20 @@ import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
 
-data class ListeningDay(val date: String, val seconds: Long)
+// A recorded day can start as early as UTC+14. Fetch possible overnight
+// sessions even after travel, then use the persisted per-day contribution.
+internal fun journalQueryStart(date: String): Long {
+    val formatter = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("GMT+14:00")
+    }
+    return requireNotNull(formatter.parse(date)).time
+}
+
+internal fun previousListeningSeconds(stats: List<DailyStatEntity>, start: String): Long? =
+    stats.sumOf { if (it.date < start) it.totalPlayTimeSeconds.coerceAtLeast(0L) else 0L }
+        .takeIf { it > 0L }
+
+internal data class ListeningDay(val date: String, val seconds: Long)
 
 internal data class ListeningMonth(
     val mondayOffset: Int,
@@ -60,7 +74,7 @@ internal fun dayJournal(
             session.id, label, if (carry) null else label.take(2).toInt(),
             UniqueTrackItem(
                 title, GenrePeriodAdjustments.cleanArtistName(session.artist), session.album,
-                session.genre?.takeIf { it.isNotBlank() } ?: "Other", session.artworkUrl,
+                session.genre?.trim()?.takeIf { it.isNotBlank() } ?: "Other", session.artworkUrl,
                 seconds, session.playCount.coerceAtLeast(1), session.startTime,
             ),
         )

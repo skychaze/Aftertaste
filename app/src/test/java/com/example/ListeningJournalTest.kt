@@ -13,7 +13,17 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppDatabase
+import com.example.data.DailyStatEntity
 import com.example.data.PlaybackSessionEntity
+import com.example.ui.journalQueryStart
+import com.example.ui.previousListeningSeconds
+import com.example.ui.components.DayJournalSheet
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import com.example.ui.AnalyticsUiState
 import com.example.ui.DayChartItem
 import com.example.ui.components.JournalTimeline
@@ -68,6 +78,50 @@ class ListeningJournalTest {
         assertNull(rows.single().hour)
         assertEquals("Continued", rows.single().startLabel)
         assertEquals(0, dayJournal("2024-03-01", listOf(overnight), utc).size)
+    }
+
+    @Test
+    fun storedOvernightContributionSurvivesTravel() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        try {
+            val dao = database.musicTrackerDao()
+            // Recorded around midnight in Japan. Both timestamps are on Feb 28 in UTC.
+            val midnight = 1709164800000L - 9 * 3600000L
+            dao.insertSession(session(1, 0).copy(
+                date = "2024-02-28", startTime = midnight - 30000, endTime = midnight + 30000,
+                dailyDurations = """{"2024-02-28":30,"2024-02-29":30}""",
+            ))
+            val rows = dao.getSessionsOverlappingRange(date, date, journalQueryStart(date)).first()
+            val entry = dayJournal(date, rows, utc).single()
+            assertNull(entry.hour)
+            assertEquals(30L, entry.song.totalSeconds)
+            assertEquals(60L, dao.getAllSessionsSync().single().durationSeconds)
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun zeroSecondRowsDoNotCreateComparisons() {
+        val old = DailyStatEntity("2024-02-28", 2024, 2, 28, 4, sessionCount = 1)
+        val current = old.copy(date = date, day = 29, totalPlayTimeSeconds = 300)
+        assertNull(previousListeningSeconds(listOf(old, current), date))
+        assertEquals(120L, previousListeningSeconds(listOf(old.copy(totalPlayTimeSeconds = 120), current), date))
+    }
+
+    @Test
+    fun dayWithNoSessionDetailsCanBeDismissed() {
+        var closed = false
+        compose.setContent {
+            MyApplicationTheme {
+                DayJournalSheet(date, emptyList(), { closed = true }) {}
+            }
+        }
+        compose.onNodeWithText("Only the daily total is available for this date.").assertExists()
+        compose.onNodeWithText("Close").performClick()
+        compose.runOnIdle { assertEquals(true, closed) }
     }
 
     @Test

@@ -370,8 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 ) { stats, tracks ->
                     val days = buildHistoryDays(bounds, stats)
-                    val previous = stats.filter { it.date < bounds.startDate }
-                        .takeIf { it.isNotEmpty() }?.sumOf { it.totalPlayTimeSeconds }
+                    val previous = previousListeningSeconds(stats, bounds.startDate)
                     val update: () -> Unit = {
                         if (selection.query == _historyQuery.value) {
                             _analyticsState.value =
@@ -459,7 +458,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
     internal fun journalFor(date: String): Flow<List<JournalEntry>> =
-        repository.getSessionsOverlappingRange(date, date, parseDate(date).time)
+        repository.getSessionsOverlappingRange(date, date, journalQueryStart(date))
             .mapLatest { rows ->
                 dayJournal(date, rows.filterNot {
                     YouTubeHelper.isYouTubeVideoPackage(it.sourcePackage) || engine.isPlaceholderTitle(it.title)
