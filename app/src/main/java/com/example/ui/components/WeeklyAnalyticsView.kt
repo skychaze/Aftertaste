@@ -70,6 +70,7 @@ fun HistoryHeader(
     onDaySelected: (String?) -> Unit,
     onQueryChanged: (String) -> Unit,
     onSortSelected: (HistorySort) -> Unit,
+    onOpenDay: ((String) -> Unit)? = null,
 ) {
     val colors = WrappedTheme.colors
     var showDays by rememberSaveable { mutableStateOf(false) }
@@ -294,6 +295,9 @@ fun HistoryHeader(
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
                 )
+                if (onOpenDay != null) {
+                    TextButton(onClick = { onOpenDay(date) }) { Text("Timeline") }
+                }
                 IconButton(onClick = { onDaySelected(null) }) {
                     Icon(Icons.Default.Close, "Show all days", tint = colors.textPrimary)
                 }

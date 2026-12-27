@@ -1,6 +1,14 @@
 package com.example
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.example.ui.theme.WrappedTheme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.robolectric.annotation.GraphicsMode
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -87,6 +95,48 @@ class ListeningJournalTest {
         compose.runOnIdle { assertEquals("Track 1", opened) }
         compose.onNodeWithText("All").performClick()
         compose.onNodeWithText("Track 2").assertExists()
+    }
+
+    @Test
+    fun rediscoveryOnlyOffersPastListeningDaysBeyondThePeak() {
+        var opened: String? = null
+        compose.setContent {
+            MyApplicationTheme { ListeningCalendar(2024, 2, totals, date) { opened = it } }
+        }
+        compose.onNodeWithText("Rediscover a random day").performClick()
+        compose.runOnIdle { assertEquals("2024-02-28", opened) }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun calendarScreenshot() {
+        val month = (1..29).associate {
+            "2024-02-" + it.toString().padStart(2, '0') to (it * 83L % 19) * 244
+        }
+        compose.setContent {
+            MyApplicationTheme(darkTheme = false) {
+                Column(Modifier.background(WrappedTheme.colors.canvasBase).padding(12.dp)) {
+                    ListeningCalendar(2024, 2, month, date) {}
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage(filePath = "src/test/screenshots/calendar.png")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun timelineScreenshot() {
+        val sessions = listOf(session(3, 20), session(2, 20), session(1, 8))
+        sessions.forEach { cacheTransparentArtwork("Artist", requireNotNull(it.title)) }
+        val entries = dayJournal(date, sessions, utc)
+        compose.setContent {
+            MyApplicationTheme {
+                Column(Modifier.background(WrappedTheme.colors.canvasBase).padding(16.dp)) {
+                    JournalTimeline(entries) {}
+                }
+            }
+        }
+        compose.onRoot().captureRoboImage(filePath = "src/test/screenshots/timeline.png")
     }
 
     @Test

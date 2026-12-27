@@ -219,7 +219,7 @@ fun YearlyAnalyticsView(
                     )
                 }
             }
-            ListeningCalendar(state.selectedYear, selectedMonth, state.listeningByDate, onOpenDay)
+            ListeningCalendar(state.selectedYear, selectedMonth, state.listeningByDate, state.todayDate, onOpenDay)
             if (state.weekdaySeconds.sum() > 0L) {
                 WeekdayListeningView(
                     year = state.selectedYear,

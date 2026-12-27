@@ -261,6 +261,7 @@ fun TrackDetailsDialog(
     existingGenres: List<String> = emptyList(),
     isLiked: Boolean = false,
     onLikeChanged: ((Boolean) -> Unit)? = null,
+    sessionDetails: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = WrappedTheme.colors
@@ -272,8 +273,9 @@ fun TrackDetailsDialog(
     var genresExpanded by remember(track) { mutableStateOf(false) }
     val locale = Locale.getDefault()
     val lastPlayedText =
-        remember(track.lastPlayedTimestamp, locale) {
-            "Last played ${SimpleDateFormat("d MMM yyyy, HH:mm", locale).format(Date(track.lastPlayedTimestamp))}"
+        remember(track.lastPlayedTimestamp, locale, sessionDetails) {
+            val prefix = if (sessionDetails) "Session started" else "Last played"
+            "$prefix ${SimpleDateFormat("d MMM yyyy, HH:mm", locale).format(Date(track.lastPlayedTimestamp))}"
         }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.sheetSurface) {
         Column(
@@ -340,7 +342,7 @@ fun TrackDetailsDialog(
                         color = colors.textPrimary,
                     )
                     Text(
-                        "Listening time in this view",
+                        if (sessionDetails) "Time on this day" else "Listening time in this view",
                         fontSize = 12.sp,
                         color = colors.textSecondary,
                     )
@@ -355,7 +357,7 @@ fun TrackDetailsDialog(
                         fontSize = 22.sp,
                         color = colors.textPrimary,
                     )
-                    Text("Plays in this view", fontSize = 12.sp, color = colors.textSecondary)
+                    Text(if (sessionDetails) "Plays in session" else "Plays in this view", fontSize = 12.sp, color = colors.textSecondary)
                 }
             }
             Text(

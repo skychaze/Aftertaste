@@ -214,6 +214,7 @@ fun MusicTrackerScreen(
                             viewModel::selectHistoryDate,
                             viewModel::setHistoryQuery,
                             viewModel::selectHistorySort,
+                            onOpenDay = { journalDate = it },
                         )
                     }
                 }
@@ -297,6 +298,7 @@ fun MusicTrackerScreen(
     selectedTrack?.let {
         TrackDetailsDialog(
             it, { selectedTrack = null }, viewModel::setTrackGenre, state.existingGenres,
+            sessionDetails = journalDate != null,
             isLiked = GenreTags.trackKey(it.artist, it.title)?.let { key -> key in likedKeys } == true,
             onLikeChanged = { liked -> viewModel.setTrackLiked(it.title, it.artist, it.artworkUrl, liked) },
         )

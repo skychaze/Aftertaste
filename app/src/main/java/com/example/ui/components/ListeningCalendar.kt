@@ -40,18 +40,23 @@ internal fun ListeningCalendar(
     year: Int,
     month: Int,
     totals: Map<String, Long>,
+    today: String = "",
     onOpenDay: (String) -> Unit,
 ) {
     val colors = WrappedTheme.colors
     val calendar = remember(year, month, totals) { listeningMonth(year, month, totals) }
     val peak = calendar.peak ?: return
+    val pastDays = remember(calendar, today) {
+        calendar.days.filter { it.seconds > 0 && it.date < today && it.date != peak.date }
+    }
+    var lastPick by rememberSaveable(year, month) { mutableStateOf<String?>(null) }
     val name = remember(peak.date) { journalDate(peak.date) }
     Column(
         Modifier.fillMaxWidth().frostedGlass(FeatureShape).padding(vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Column(Modifier.padding(horizontal = 16.dp)) {
-            ProposalSectionHead("Listening calendar", "")
+            ProposalSectionHead("Listening calendar", peak.date.take(7))
             Text("Tap a shaded day to see its songs. Deeper color means more time.",
                 color = colors.textSecondary, fontSize = 13.sp)
         }
@@ -110,6 +115,19 @@ internal fun ListeningCalendar(
             TextButton(onClick = { onOpenDay(peak.date) }) {
                 Text("Busiest day · $name · ${listeningDuration(peak.seconds)}")
             }
+            if (pastDays.isNotEmpty()) {
+                FilledTonalButton(
+                    onClick = {
+                        val choices = pastDays.filterNot { it.date == lastPick }.ifEmpty { pastDays }
+                        val pick = choices.random().date
+                        lastPick = pick
+                        onOpenDay(pick)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Rediscover a random day")
+                }
+            }
         }
     }
 }
@@ -150,9 +168,32 @@ internal fun JournalTimeline(entries: List<JournalEntry>, onSong: (UniqueTrackIt
     val hours = remember(entries) { entries.mapNotNull { it.hour }.groupingBy { it }.eachCount().toSortedMap() }
     val hour = selected?.takeIf { it in hours }
     val visible = remember(entries, hour) { if (hour == null) entries else entries.filter { it.hour == hour } }
-    Text("By start hour · ${listeningDuration(visible.sumOf { it.song.totalSeconds })}",
-        color = colors.textSecondary, fontSize = 14.sp)
+    val duration = remember(visible) { listeningDuration(visible.sumOf { it.song.totalSeconds }) }
+    Text("Session starts · $duration listened", color = colors.textSecondary, fontSize = 14.sp)
     if (hours.isNotEmpty()) {
+        val peak = hours.maxByOrNull { it.value }!!
+        Row(
+            Modifier.fillMaxWidth().height(56.dp).padding(top = 8.dp)
+                .semantics { contentDescription = "Most session starts at ${peak.key}:00, ${peak.value} sessions" },
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            repeat(24) { slot ->
+                val starts = hours[slot] ?: 0
+                val tint = when {
+                    starts == 0 -> colors.trackBarBg
+                    hour == null || hour == slot -> colors.primary
+                    else -> colors.primary.copy(alpha = 0.32f)
+                }
+                Box(Modifier.weight(1f).height((3 + 42f * starts / peak.value).dp)
+                    .background(tint, RoundedCornerShape(6.dp)))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf("00", "06", "12", "18", "24").forEach {
+                Text(it, color = colors.textMuted, fontSize = 11.sp)
+            }
+        }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(hour == null, { selected = null }, label = { Text("All") })
