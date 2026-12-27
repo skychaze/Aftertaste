@@ -5,7 +5,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import com.example.ui.theme.WrappedColors
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
@@ -66,100 +69,137 @@ internal fun ListeningTabs(current: TrackerTab, onSelect: (TrackerTab) -> Unit) 
     val select by rememberUpdatedState(onSelect)
     val animated = remember { Animatable(current.ordinal.toFloat()) }
     var dragging by remember { mutableStateOf(false) }
-    var finger by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
-    // Pointer moves invalidate drawing only. Start one spring on release or tap.
-    var settlingFromDrag by remember { mutableStateOf(false) }
-    LaunchedEffect(current, dragging) {
-        if (dragging) {
-            settlingFromDrag = true
-        } else {
-            if (settlingFromDrag) animated.snapTo(finger)
-            settlingFromDrag = false
-            animated.animateTo(current.ordinal.toFloat(), spring(dampingRatio = 0.86f, stiffness = 520f))
+    var finger by remember { mutableFloatStateOf(Float.NaN) }
+    var release by remember { mutableIntStateOf(0) }
+    val last = TrackerTab.entries.lastIndex.toFloat()
+    // A complete flick can happen between frames. Keep the last touch coordinate
+    // until the animation has taken ownership, even if the destination didn't change.
+    LaunchedEffect(if (dragging) null else current, release) {
+        if (dragging) return@LaunchedEffect
+        if (!finger.isNaN()) {
+            animated.snapTo(finger)
+            finger = Float.NaN
         }
+        val target = current.ordinal.toFloat()
+        if (animated.value != target) animated.animateTo(target, LensSpring)
     }
-    val position = remember { derivedStateOf { if (dragging || settlingFromDrag) finger else animated.value } }
-    val highlighted by remember { derivedStateOf { position.value.roundToInt() } }
-    Row(
+    val position = remember {
+        { (if (finger.isNaN()) animated.value else finger).coerceIn(0f, last) }
+    }
+    val highlighted = remember { derivedStateOf { position().roundToInt() } }
+    val dock = remember(colors) { Modifier.glassDock(colors) }
+    val lens = remember(colors) { Modifier.glassLens(colors) }
+    Box(
         Modifier
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .fillMaxWidth()
             .clip(CircleShape)
-            .glassDock(colors)
+            .then(dock)
             .border(1.dp, Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.92f), CircleShape)
             .padding(5.dp)
             .selectableGroup()
             .pointerInput(rtl) {
                 // Keep this detector alive across destination changes during one drag.
                 var previous: TrackerTab? = null
-                detectHorizontalDragGestures(
-                    onDragStart = { previous = active },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                    onHorizontalDrag = { change, _ ->
-                        if (size.width <= 0) return@detectHorizontalDragGestures
-                        change.consume()
-                        val last = TrackerTab.entries.lastIndex.toFloat()
-                        val slot = (change.position.x / size.width *
-                            TrackerTab.entries.size - 0.5f).coerceIn(0f, last)
-                        finger = if (rtl) last - slot else slot
-                        dragging = true
-                        val next = tabAt(change.position.x, size.width, rtl)
-                        if (next != previous) select(next)
-                        previous = next
-                    },
-                )
-            }
-            .glassLens(colors, rtl) { position.value },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TrackerTab.entries.forEach { tab ->
-            val selected = tab == current
-            val ink = if (tab.ordinal == highlighted) colors.tabInk else colors.navInk
-            CompositionLocalProvider(LocalContentColor provides ink) {
-                Column(
-                    Modifier.weight(1f).clip(CircleShape)
-                        .selectable(selected, role = Role.Tab, onClick = { onSelect(tab) })
-                        .heightIn(min = 56.dp).padding(horizontal = 3.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        imageVector = when (tab) {
-                            TrackerTab.DAILY ->
-                                if (selected) Icons.Filled.Headphones
-                                else Icons.Outlined.Headphones
-                            TrackerTab.HISTORY ->
-                                if (selected) Icons.AutoMirrored.Filled.QueueMusic
-                                else Icons.AutoMirrored.Outlined.QueueMusic
-                            TrackerTab.INSIGHTS ->
-                                if (selected) Icons.Filled.Equalizer
-                                else Icons.Outlined.Equalizer
-                            TrackerTab.GENRES ->
-                                if (selected) Icons.Filled.Album
-                                else Icons.Outlined.Album
-                        },
-                        contentDescription = null,
-                        tint = ink,
-                    )
-                    Text(
-                        tab.label,
-                        color = ink,
-                        fontSize = 12.sp,
-                        lineHeight = 16.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    )
+                fun finishDrag() {
+                    if (dragging) {
+                        dragging = false
+                        release++
+                    }
                 }
+                try {
+                    detectHorizontalDragGestures(
+                        onDragStart = { previous = active },
+                        onDragEnd = { finishDrag() },
+                        onDragCancel = { finishDrag() },
+                        onHorizontalDrag = { change, _ ->
+                            if (size.width <= 0) return@detectHorizontalDragGestures
+                            change.consume()
+                            val slot = (change.position.x / size.width *
+                                TrackerTab.entries.size - 0.5f).coerceIn(0f, last)
+                            finger = if (rtl) last - slot else slot
+                            dragging = true
+                            val next = tabAt(change.position.x, size.width, rtl)
+                            if (next != previous) select(next)
+                            previous = next
+                        },
+                    )
+                } finally {
+                    finishDrag()
+                }
+            },
+    ) {
+        Spacer(
+            Modifier.matchParentSize()
+                .graphicsLayer {
+                    val slot = position()
+                    translationX = size.width / TrackerTab.entries.size * (if (rtl) last - slot else slot)
+                }
+                .then(lens)
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            TrackerTab.entries.forEach { tab ->
+                ListeningTabItem(tab, current == tab, highlighted, onSelect)
             }
+        }
+    }
+}
+
+private val LensSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 520f, visibilityThreshold = 0.001f)
+
+@Composable
+private fun RowScope.ListeningTabItem(
+    tab: TrackerTab,
+    selected: Boolean,
+    highlighted: State<Int>,
+    onSelect: (TrackerTab) -> Unit,
+) {
+    val colors = WrappedTheme.colors
+    val underLens by remember(tab, highlighted) { derivedStateOf { highlighted.value == tab.ordinal } }
+    val ink = if (underLens) colors.tabInk else colors.navInk
+    CompositionLocalProvider(LocalContentColor provides ink) {
+        Column(
+            Modifier.weight(1f).clip(CircleShape)
+                .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSelect(tab) })
+                .heightIn(min = 56.dp).padding(horizontal = 3.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = when (tab) {
+                    TrackerTab.DAILY ->
+                        if (selected) Icons.Filled.Headphones
+                        else Icons.Outlined.Headphones
+                    TrackerTab.HISTORY ->
+                        if (selected) Icons.AutoMirrored.Filled.QueueMusic
+                        else Icons.AutoMirrored.Outlined.QueueMusic
+                    TrackerTab.INSIGHTS ->
+                        if (selected) Icons.Filled.Equalizer
+                        else Icons.Outlined.Equalizer
+                    TrackerTab.GENRES ->
+                        if (selected) Icons.Filled.Album
+                        else Icons.Outlined.Album
+                },
+                contentDescription = null,
+                tint = ink,
+            )
+            Text(
+                tab.label,
+                color = ink,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            )
         }
     }
 }
 
 // Use local gradients instead of sampling or blurring the scrolling list behind the dock.
 private fun Modifier.glassDock(colors: WrappedColors) = drawWithCache {
+    if (size.isEmpty()) return@drawWithCache onDrawBehind {}
     val rim = if (colors.isDark) Color(0xFF594337) else Color(0xFFFFF3E6)
     val edge = if (colors.isDark) Color(0xFF503540) else Color(0xFFEBC5BF)
     val base = Brush.linearGradient(listOf(rim, colors.navSurface, edge))
@@ -167,14 +207,16 @@ private fun Modifier.glassDock(colors: WrappedColors) = drawWithCache {
         listOf(Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.44f), Color.Transparent),
         endY = size.height * 0.56f,
     )
+    val sheenSize = Size(size.width, size.height * 0.56f)
     onDrawBehind {
         drawRect(base)
-        drawRect(sheen)
+        drawRect(sheen, size = sheenSize)
     }
 }
 
-private fun Modifier.glassLens(colors: WrappedColors, rtl: Boolean, position: () -> Float) =
+private fun Modifier.glassLens(colors: WrappedColors) =
     drawWithCache {
+        if (size.isEmpty()) return@drawWithCache onDrawBehind {}
         val width = size.width / TrackerTab.entries.size
         val lens = Size(width, size.height)
         val radius = CornerRadius(size.height / 2)
@@ -185,13 +227,9 @@ private fun Modifier.glassLens(colors: WrappedColors, rtl: Boolean, position: ()
         val stroke = Stroke(1.dp.toPx())
         val shadow = Color(0x38733820)
         val shadowOffset = Offset(0f, 2.dp.toPx())
-        val last = TrackerTab.entries.lastIndex.toFloat()
         onDrawBehind {
-            val slot = position().coerceIn(0f, last)
-            translate(left = width * if (rtl) last - slot else slot) {
-                drawRoundRect(shadow, shadowOffset, lens, radius)
-                drawRoundRect(fill, size = lens, cornerRadius = radius)
-                drawRoundRect(Color.White, size = lens, cornerRadius = radius, style = stroke)
-            }
+            drawRoundRect(shadow, shadowOffset, lens, radius)
+            drawRoundRect(fill, size = lens, cornerRadius = radius)
+            drawRoundRect(Color.White, size = lens, cornerRadius = radius, style = stroke)
         }
     }

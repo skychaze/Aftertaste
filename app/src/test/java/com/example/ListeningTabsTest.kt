@@ -45,6 +45,7 @@ class ListeningTabsTest {
             }
         }
         val today = compose.onNodeWithText("Today")
+        today.performClick()
         today.performTouchInput {
             down(center)
             for (step in 1..8) moveTo(center + Offset(width * step / 8f, 0f))
@@ -79,6 +80,7 @@ class ListeningTabsTest {
             }
         }
         val today = compose.onNodeWithText("Today")
+        today.performClick()
         today.performTouchInput {
             down(center)
             moveTo(center - Offset(width * 0.35f, 0f))

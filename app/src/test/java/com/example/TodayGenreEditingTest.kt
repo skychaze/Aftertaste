@@ -48,22 +48,7 @@ class TodayGenreEditingTest {
     )
 
     @Before
-    fun cacheTransparentArtwork() {
-        // Keep the placeholder visible and avoid live artwork requests in screenshots.
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-        try {
-            // Replace the resolver's in-memory path too: other tests may have cached
-            // real artwork for this song under a different Robolectric context.
-            val file = File(requireNotNull(
-                ArtworkResolver.saveBitmapToCache(context, track.artist, track.title, bitmap),
-            ))
-            // The production cache uses JPEG; preserve transparency in this fixture.
-            file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        } finally {
-            bitmap.recycle()
-        }
-    }
+    fun prepareArtwork() = cacheTransparentArtwork(track.artist, track.title)
 
     private fun showToday(onSaved: (UniqueTrackItem, String) -> Unit) {
         val genre = mutableStateOf(track.genre)
@@ -179,5 +164,22 @@ class TodayGenreEditingTest {
         compose.onNodeWithText("Existing genres").assertTextContains("Rock")
         compose.onNodeWithText("Save genre").performScrollTo().assertIsEnabled().performClick()
         compose.runOnIdle { assertEquals(listOf("Rock"), saved) }
+    }
+}
+
+internal fun cacheTransparentArtwork(artist: String, title: String) {
+    // Keep the placeholder visible and avoid live artwork requests in screenshots.
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    try {
+        // Replace the resolver's in-memory path too: other tests may have cached
+        // real artwork for this song under a different Robolectric context.
+        val file = File(requireNotNull(
+            ArtworkResolver.saveBitmapToCache(context, artist, title, bitmap),
+        ))
+        // The production cache uses JPEG; preserve transparency in this fixture.
+        file.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    } finally {
+        bitmap.recycle()
     }
 }

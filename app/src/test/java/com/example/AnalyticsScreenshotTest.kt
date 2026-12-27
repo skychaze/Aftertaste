@@ -78,6 +78,8 @@ class AnalyticsScreenshotTest {
     fun lightDailyListeningScreenshot() = captureToday(false, "daily-listening-light")
 
     private fun captureToday(dark: Boolean, name: String) {
+        cacheTransparentArtwork("The Weeknd", "Blinding Lights")
+        cacheTransparentArtwork("Prateek Kuhad", "Kasoor")
         val state =
             sampleState()
                 .copy(
