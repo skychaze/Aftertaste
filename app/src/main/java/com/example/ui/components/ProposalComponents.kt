@@ -124,13 +124,13 @@ fun ProposalProgressBar(
     modifier: Modifier = Modifier,
     height: androidx.compose.ui.unit.Dp = 7.dp,
     color: Color = WrappedTheme.colors.primary,
+    trackColor: Color = WrappedTheme.colors.trackBarBg,
 ) {
-    val colors = WrappedTheme.colors
     LinearProgressIndicator(
         progress = { progress.coerceIn(0f, 1f) },
         modifier = modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)),
         color = color,
-        trackColor = colors.trackBarBg,
+        trackColor = trackColor,
         drawStopIndicator = {},
     )
 }

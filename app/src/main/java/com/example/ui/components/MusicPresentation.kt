@@ -292,6 +292,7 @@ fun TrackDetailsDialog(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         track.title,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                         fontSize = 19.sp,
                         lineHeight = 25.sp,
                         fontWeight = FontWeight.ExtraBold,

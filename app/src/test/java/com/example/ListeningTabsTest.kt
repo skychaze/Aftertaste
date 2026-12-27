@@ -1,6 +1,10 @@
 package com.example
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.example.ui.theme.MyApplicationTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -43,7 +47,7 @@ class ListeningTabsTest {
         val today = compose.onNodeWithText("Today")
         today.performTouchInput {
             down(center)
-            moveTo(center + Offset(width.toFloat(), 0f))
+            for (step in 1..8) moveTo(center + Offset(width * step / 8f, 0f))
         }
         compose.onNodeWithText("History").assertIsSelected()
         today.performTouchInput {
@@ -58,5 +62,36 @@ class ListeningTabsTest {
             visited,
         )
         today.performClick().assertIsSelected()
+    }
+
+    @Test
+    fun shortDragDoesNotReselectAndRtlDragClampsAtTheEdge() {
+        val selected = mutableStateOf(TrackerTab.DAILY)
+        val visited = mutableListOf<TrackerTab>()
+        compose.setContent {
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                MyApplicationTheme(darkTheme = false) {
+                    ListeningTabs(selected.value) {
+                        selected.value = it
+                        visited.add(it)
+                    }
+                }
+            }
+        }
+        val today = compose.onNodeWithText("Today")
+        today.performTouchInput {
+            down(center)
+            moveTo(center - Offset(width * 0.35f, 0f))
+            up()
+        }
+        compose.runOnIdle { assertEquals(emptyList<TrackerTab>(), visited) }
+        today.performTouchInput {
+            down(center)
+            moveTo(center - Offset(width.toFloat(), 0f))
+            moveTo(center - Offset(width * 4f, 0f))
+            up()
+        }
+        compose.onNodeWithText("Genres").assertIsSelected()
+        assertEquals(listOf(TrackerTab.HISTORY, TrackerTab.GENRES), visited)
     }
 }

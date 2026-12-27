@@ -188,22 +188,24 @@ fun NowPlayingCard(
                 }
             }
         }
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             TrackArtwork(
                 state.trackTitle,
                 state.artist,
                 state.artworkUrl,
-                if (hasTrack) Modifier.fillMaxWidth().height(184.dp)
-                else Modifier.size(64.dp),
+                Modifier.size(if (hasTrack) 104.dp else 64.dp),
                 color = genreAccent.copy(alpha = 0.28f),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     if (hasTrack) state.trackTitle else "Play a song in YouTube Music",
                     color = colors.textPrimary,
                     fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                    fontSize = 28.sp,
-                    lineHeight = 33.sp,
+                    fontSize = 24.sp,
+                    lineHeight = 28.sp,
                     fontWeight = FontWeight.Normal,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -332,8 +334,8 @@ fun NowPlayingCard(
                     onClick = { onPlaybackCommand(com.example.tracker.PlaybackCommand.PLAY_PAUSE) },
                     enabled = state.playbackControls.canPlayPause,
                     colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = colors.tabHighlight,
-                        contentColor = colors.tabInk,
+                        containerColor = colors.primary,
+                        contentColor = colors.onPrimary,
                     ),
                     shape = RoundedCornerShape(22.dp),
                     modifier = Modifier.size(60.dp),
