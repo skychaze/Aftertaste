@@ -140,7 +140,8 @@ Stable handles in the main screen (`app/src/main/java/com/example/ui/MusicTracke
 | Bottom navigation | `content-desc` "Today" / "History" / "Insights" / "Genres" | navigation item |
 | Open YT Music | `content-desc` "Open YouTube Music" | labeled button in compact now playing card |
 | Seed yearly data | `content-desc` "Seed Sample Data" | button in Insights tab |
-| Seed genre data | `text` "Load Sample Genre Data" | button in Genres tab (empty state) |
+| Seed genre data | `text` "Explore with sample history" | button in Genres tab (empty state) |
+| Listening recap | `text` "Play listening recap" | button on the populated genre summary |
 | Permission banner | `content-desc` "Permission Alert" | icon in banner |
 | App info dialog | `content-desc` "App info" -> title "How tracking works" / button "Got it" | help dialog opened from the top-right action |
 | App updates | `content-desc` "App updates" -> dialog buttons "Check for updates" / "Check again" / "Download update" / "Install" / "Not now" / "Close" | rightmost header icon, right of App info |

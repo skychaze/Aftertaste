@@ -48,7 +48,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.example.data.ArtistAggregateRow
-import com.example.tracker.GenreClassifier
 import com.example.ui.*
 import com.example.ui.theme.*
 import com.example.util.TimeFormatUtils
@@ -58,6 +57,8 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
+
+private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF101116), color, 0.35f)
 
 private enum class WrappedSlide {
     INTRO,
@@ -147,6 +148,8 @@ fun WrappedStoryModal(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            enabled = pagerState.currentPage > 0,
+                            onClickLabel = "Previous page",
                         ) {
                             if (pagerState.currentPage > 0) {
                                 scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
@@ -161,6 +164,7 @@ fun WrappedStoryModal(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
+                            onClickLabel = if (pagerState.currentPage < slides.lastIndex) "Next page" else "Close recap",
                         ) {
                             if (pagerState.currentPage < slides.lastIndex) {
                                 scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
@@ -215,7 +219,7 @@ fun WrappedStoryModal(
                             RecordMark(Modifier.size(20.dp), Color.White)
                         }
                         Text(
-                            "AFTERTASTE WRAPPED",
+                            "AFTERTASTE RECAP",
                             color = Color.White.copy(alpha = 0.9f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.ExtraBold,
@@ -225,11 +229,11 @@ fun WrappedStoryModal(
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(Color.Black.copy(alpha = 0.35f)),
                     ) {
-                        Icon(Icons.Default.Close, "Close Wrapped", tint = Color.White, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Close, "Close recap", tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -269,8 +273,8 @@ private fun WrappedSlideSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val gradient = when (slide) {
-        WrappedSlide.INTRO -> listOf(Color(0xFF1F1047), Color(0xFF4C1D95), Color(0xFF0E0B1A))
-        WrappedSlide.TOP_GENRE -> listOf(topGenreColor.copy(alpha = 0.92f), Color(0xFF1B1035), Color(0xFF0B0A14))
+        WrappedSlide.INTRO -> listOf(Color(0xFF393260), Color(0xFF232238), Color(0xFF101116))
+        WrappedSlide.TOP_GENRE -> listOf(androidx.compose.ui.graphics.lerp(Color(0xFF101116), topGenreColor, 0.32f), Color(0xFF1B1035), Color(0xFF0B0A14))
         WrappedSlide.PALETTE -> listOf(Color(0xFF0A2438), Color(0xFF1E1B4B), Color(0xFF0A0A12))
         WrappedSlide.DAYPART -> listOf(Color(0xFF3B0E2B), Color(0xFF1A1038), Color(0xFF090912))
         WrappedSlide.OBSESSION -> listOf(Color(0xFF3E180B), Color(0xFF281038), Color(0xFF0B0A14))
@@ -320,7 +324,7 @@ private fun IntroSlide(
     ) {
         StoryPill(genreData.scope.label.uppercase(Locale.ROOT), WrappedLime)
         Text(
-            "You spent real time with your sound.",
+            "Your listening time",
             color = Color.White,
             fontSize = 36.sp,
             lineHeight = 42.sp,
@@ -371,7 +375,7 @@ private fun TopGenreSlide(
         },
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        StoryPill("YOUR #1 GENRE", Color.White)
+        StoryPill("TOP GENRE", Color.White)
         Text(
             leader.genreName,
             color = Color.White,
@@ -410,9 +414,9 @@ private fun PaletteSlide(
 ) {
     val reveal = rememberSlideReveal(active)
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        StoryPill("YOUR SOUND PALETTE", WrappedCyan)
+        StoryPill("GENRES", WrappedCyan)
         Text(
-            "The mix that defined your rotation.",
+            "Your most played genres",
             color = Color.White,
             fontSize = 30.sp,
             lineHeight = 36.sp,
@@ -479,9 +483,9 @@ private fun DaypartSlide(
     val peak = peakLabel ?: "Evening"
     val slotColors = listOf(WrappedAmber, WrappedCyan, WrappedCoral, WrappedViolet)
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        StoryPill("YOUR LISTENING CLOCK", WrappedAmber)
+        StoryPill("TIME OF DAY", WrappedAmber)
         Text(
-            "You come alive in $peak.",
+            "You listen most during $peak.",
             color = Color.White,
             fontSize = 34.sp,
             lineHeight = 40.sp,
@@ -550,7 +554,7 @@ private fun ObsessionSlide(
     ) {
         StoryPill("ON REPEAT", WrappedCoral)
         Text(
-            "Couldn't stop pressing play.",
+            "Your most played music",
             color = Color.White,
             fontSize = 32.sp,
             lineHeight = 38.sp,
@@ -624,7 +628,7 @@ private fun PosterSlide(
                 .clip(RoundedCornerShape(30.dp))
                 .background(
                     Brush.linearGradient(
-                        listOf(primaryColor.copy(alpha = 0.85f), Color(0xFF1D103F), Color(0xFF0D0D1A))
+                        listOf(posterTint(primaryColor), Color(0xFF1D103F), Color(0xFF0D0D1A))
                     )
                 )
                 .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(30.dp))
@@ -687,7 +691,7 @@ private fun PosterSlide(
         ) {
             Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Share Wrapped Card", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+            Text("Share recap", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
         }
     }
 }
@@ -720,7 +724,7 @@ private suspend fun shareWrappedPoster(
             val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = AndroidCanvas(bitmap)
             val top3 = genreData.genres.filterNot { it.genreName.equals("Other", ignoreCase = true) }.take(3)
-            val primaryColor = (top3.firstOrNull()?.color ?: WrappedViolet).toArgb()
+            val primaryColor = posterTint(top3.firstOrNull()?.color ?: WrappedViolet).toArgb()
 
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 shader = LinearGradient(
@@ -743,7 +747,7 @@ private suspend fun shareWrappedPoster(
             canvas.drawRoundRect(cardRect, 56f, 56f, borderPaint)
 
             val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFC8FF00.toInt()
+                color = WrappedLime.toArgb()
                 textSize = 34f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
@@ -763,7 +767,7 @@ private suspend fun shareWrappedPoster(
             }
 
             var y = 200f
-            canvas.drawText("AFTERTASTE WRAPPED · ${genreData.scope.label.uppercase(Locale.ROOT)}", 130f, y, labelPaint)
+            canvas.drawText("AFTERTASTE RECAP · ${genreData.scope.label.uppercase(Locale.ROOT)}", 130f, y, labelPaint)
             y += 110f
             canvas.drawText(profile.persona?.title ?: "Your Sound Profile", 130f, y, titlePaint)
             y += 64f
@@ -809,10 +813,10 @@ private suspend fun shareWrappedPoster(
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "image/png"
         putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_TEXT, "My AfterTaste Wrapped (${genreData.scope.label})")
+        putExtra(Intent.EXTRA_TEXT, "My AfterTaste recap (${genreData.scope.label})")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     runCatching {
-        context.startActivity(Intent.createChooser(intent, "Share AfterTaste Wrapped"))
+        context.startActivity(Intent.createChooser(intent, "Share listening recap"))
     }
 }

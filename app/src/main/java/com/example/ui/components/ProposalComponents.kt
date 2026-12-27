@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -64,7 +62,7 @@ fun ProposalTitle(
                 title,
                 modifier = Modifier.weight(1f).semantics { heading() },
                 color = colors.textPrimary,
-                fontSize = 34.sp,
+                fontSize = 30.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-1.1).sp,
             )
@@ -95,7 +93,7 @@ fun ProposalTotal(
                         androidx.compose.ui.text.SpanStyle(
                             fontSize = numberSize,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-2).sp,
+                            letterSpacing = (-1).sp,
                             color = color,
                         )
                     ) {
@@ -145,7 +143,7 @@ fun ProposalSegmentedControl(
     optionTestTag: ((Int) -> String)? = null,
 ) {
     val colors = WrappedTheme.colors
-    val containerShape = RoundedCornerShape(16.dp)
+    val containerShape = RoundedCornerShape(14.dp)
     Row(
         modifier =
             modifier
@@ -157,20 +155,12 @@ fun ProposalSegmentedControl(
     ) {
         options.forEachIndexed { index, option ->
             val chosen = index == selectedIndex
-            val shape = RoundedCornerShape(12.dp)
+            val shape = RoundedCornerShape(10.dp)
             var box =
                 Modifier.weight(1f)
                     .heightIn(min = 48.dp)
                     .clip(shape)
-                    .then(
-                        if (chosen) {
-                            Modifier.background(
-                                Brush.horizontalGradient(
-                                    listOf(colors.primary, colors.coralAccent)
-                                )
-                            )
-                        } else Modifier.background(Color.Transparent)
-                    )
+                    .background(if (chosen) colors.navSelectedPill else Color.Transparent)
                     .selectable(selected = chosen, role = Role.Tab, onClick = { onSelect(index) })
             val tag = optionTestTag?.invoke(index)
             if (tag != null) box = box.testTag(tag)
@@ -180,8 +170,8 @@ fun ProposalSegmentedControl(
             ) {
                 Text(
                     option,
-                    color = if (chosen) Color.White else colors.textSecondary,
-                    fontSize = 12.sp,
+                    color = if (chosen) colors.primary else colors.textSecondary,
+                    fontSize = 13.sp,
                     fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -205,6 +195,7 @@ fun ProposalSectionHead(
     ) {
         Text(
             title,
+            modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
             color = colors.textPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -230,7 +221,7 @@ fun SlimTrackRow(
     onLikeChanged: ((Boolean) -> Unit)? = null,
 ) {
     val colors = WrappedTheme.colors
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(14.dp)
     var row = modifier.fillMaxWidth().clip(shape)
     if (onClick != null) row = row.clickable(onClick = onClick)
     Row(
@@ -270,7 +261,7 @@ fun SlimTrackRow(
         Column(horizontalAlignment = Alignment.End) {
             Text(duration, color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
             Spacer(Modifier.height(4.dp))
-            Text(plays, color = colors.textMuted, fontSize = 11.sp, maxLines = 1)
+            Text(plays, color = colors.textMuted, fontSize = 12.sp, maxLines = 1)
         }
         onLikeChanged?.let {
             TrackLikeButton(title, isLiked, it)
@@ -314,6 +305,9 @@ fun ProposalDetailPanel(
         ) {
             Text(
                 title,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 color = colors.textPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,

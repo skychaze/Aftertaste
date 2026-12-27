@@ -37,26 +37,21 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         val key = GenreTags.trackKey(artist, title) ?: return
         runInTransaction {
             dao.putResolvedGenre(ResolvedGenreEntity(key, genre, 1.0, "manual", System.currentTimeMillis()))
-            dao.getAllSessionsSync()
-                .filter { GenreTags.trackKey(it.artist, it.title) == key }
-                .forEach { dao.updateSessionGenre(it.id, genre) }
+            dao.updateTrackGenre(key, genre)
         }
     }
 
     suspend fun getUnclassifiedTracksSync(): List<UnclassifiedTrackRow> =
         dao.getUnclassifiedTracksSync()
 
+    suspend fun hasAutomaticGenre(key: String, genre: String): Boolean = dao.hasAutomaticGenre(key, genre)
+
     suspend fun updateUnclassifiedSessionsForTrack(artist: String, title: String, genre: String): Int {
         val key = GenreTags.trackKey(artist, title) ?: return 0
         return runInTransaction {
             val manual = dao.getResolvedGenre(key)?.takeIf { it.source == "manual" }
             if (manual != null) return@runInTransaction 0
-            val targets = dao.getAllSessionsSync().filter { session ->
-                GenreTags.trackKey(session.artist, session.title) == key &&
-                    (session.genre.isNullOrBlank() || session.genre.equals("Other", ignoreCase = true))
-            }
-            targets.forEach { dao.updateSessionGenre(it.id, genre) }
-            targets.size
+            dao.updateMissingGenre(key, genre)
         }
     }
 
@@ -272,9 +267,8 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
             sourcePackage = sourcePackage
         )
         val insert: suspend () -> Long = {
-            val manual = GenreTags.trackKey(artist, title)?.let { dao.getResolvedGenre(it) }
-                ?.takeIf { it.source == "manual" }?.genre
-            dao.insertSession(session.copy(genre = manual ?: detectedGenre))
+            val saved = savedGenre(artist, title)
+            dao.insertSession(session.copy(genre = saved ?: detectedGenre))
         }
         return if (database != null) database.withTransaction { insert() } else insert()
     }
@@ -311,13 +305,18 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         dao.reopenSession(sessionId)
     }
 
+    internal suspend fun savedGenre(artist: String?, title: String?): String? {
+        val key = GenreTags.trackKey(artist, title) ?: return null
+        val saved = dao.getResolvedGenre(key) ?: return null
+        if (saved.source == "manual") return saved.genre
+        return saved.genre.takeUnless { GenreTags.isPlaceholderArtist(artist) || it.isBlank() || it.equals("Other", true) }
+    }
+
     suspend fun updateSessionGenre(sessionId: Long, genre: String): String {
         val update: suspend () -> String = {
             val session = dao.getSessionById(sessionId)
-            val manual = GenreTags.trackKey(session?.artist, session?.title)
-                ?.let { dao.getResolvedGenre(it) }?.takeIf { it.source == "manual" }?.genre
-            val effective = manual ?: genre
-            if (session != null) dao.updateSessionGenre(sessionId, effective)
+            val effective = savedGenre(session?.artist, session?.title) ?: genre
+            if (session != null && session.genre != effective) dao.updateSessionGenre(sessionId, effective)
             effective
         }
         return if (database != null) database.withTransaction { update() } else update()
@@ -329,7 +328,11 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
 
     /** Backfills a missing artist on an existing session row. */
     suspend fun updateSessionArtist(sessionId: Long, artist: String) {
-        dao.updateSessionArtist(sessionId, artist)
+        runInTransaction {
+            val session = dao.getSessionById(sessionId) ?: return@runInTransaction
+            dao.updateSessionArtist(sessionId, artist, GenreTags.trackKey(artist, session.title))
+            savedGenre(artist, session.title)?.takeIf { it != session.genre }?.let { dao.updateSessionGenre(sessionId, it) }
+        }
     }
 
     /** Records absorbed track loops as extra plays on the session row. */
@@ -348,10 +351,8 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         artworkUrl: String? = null
     ): String {
         val update: suspend () -> String = {
-            val manual = GenreTags.trackKey(artist, title)?.let { dao.getResolvedGenre(it) }
-                ?.takeIf { it.source == "manual" }?.genre
-            val effective = manual ?: genre
-            dao.updateSessionDetails(sessionId, title, artist, album, effective, artworkUrl)
+            val effective = savedGenre(artist, title) ?: genre
+            dao.updateSessionDetails(sessionId, title, artist, album, effective, artworkUrl, GenreTags.trackKey(artist, title))
             effective
         }
         return if (database != null) database.withTransaction { update() } else update()
@@ -397,15 +398,13 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         }
 
         for (resolved in dao.getAllResolvedGenresSync()) {
-            if (resolved.trackKey.startsWith(GenreTags.ARTIST_CACHE_PREFIX)) continue
-            val parts = resolved.trackKey.split('\u001f')
-            if (parts.size != 2) continue
-            val canonicalKey = GenreTags.trackKey(parts[0], parts[1]) ?: continue
+            val canonicalKey = resolved.canonicalKey() ?: continue
             if (canonicalKey == resolved.trackKey) continue
             val existing = dao.getResolvedGenre(canonicalKey)
-            if (existing == null || (resolved.source == "manual" && existing.source != "manual")) {
-                dao.putResolvedGenre(resolved.copy(trackKey = canonicalKey))
-            }
+            val winner = if (existing == null || genrePreference.compare(resolved, existing) > 0) {
+                resolved.copy(trackKey = canonicalKey).also { dao.putResolvedGenre(it) }
+            } else existing
+            if (winner.canApplyToHistory()) dao.updateTrackGenre(canonicalKey, winner.genre)
             dao.deleteResolvedGenre(resolved.trackKey)
         }
     }

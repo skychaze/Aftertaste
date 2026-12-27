@@ -103,7 +103,7 @@ fun DailyListeningView(
                 ) {
                     Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
                     Spacer(Modifier.width(6.dp))
-                    Text(label, color = dot, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(label, color = dot, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             },
         )
@@ -121,12 +121,12 @@ fun DailyListeningView(
             },
         )
 
-        // Frosted-glass Daily Goal & Listening Time card
+        // Daily goal and listening time
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .frostedGlass(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(18.dp),
                     tint = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
                 )
                 .padding(20.dp),
@@ -138,7 +138,7 @@ fun DailyListeningView(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    "Your listening today",
+                    "Listening time",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textSecondary,
@@ -151,7 +151,7 @@ fun DailyListeningView(
                     Text(
                         if (isEditingGoal) "Done" else "Edit goal",
                         color = colors.primary,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
@@ -172,13 +172,13 @@ fun DailyListeningView(
                     text =
                         "${TimeFormatUtils.formatCompactDuration(totalSeconds)} of ${goalMinutes}m",
                     color = colors.textSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = "${(goalProgress * 100).toInt()}%",
                     color = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
@@ -195,7 +195,7 @@ fun DailyListeningView(
                     else if (remainingMinutes == 1L) "1 minute to your daily goal"
                     else "$remainingMinutes minutes to your daily goal",
                 color = if (goalProgress >= 1f) colors.liveGreen else colors.textSecondary,
-                fontSize = 12.sp,
+                fontSize = 13.sp,
                 fontWeight = if (goalProgress >= 1f) FontWeight.Bold else FontWeight.Normal,
             )
 
@@ -224,7 +224,7 @@ fun DailyListeningView(
                             Text(
                                 text = "${targetMins}m",
                                 color = if (chosen) (if (colors.isDark) Color.White else colors.primary) else colors.textSecondary,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontWeight = if (chosen) FontWeight.ExtraBold else FontWeight.Medium,
                             )
                         }
@@ -249,14 +249,14 @@ fun DailyListeningView(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "No tracks played yet today",
+                            text = "No tracks yet today",
                             color = colors.textPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Play any song in YouTube Music to build your daily feed.",
+                            text = "Songs you play in YouTube Music will appear here.",
                             color = colors.textSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center,

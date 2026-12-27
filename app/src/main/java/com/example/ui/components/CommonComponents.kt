@@ -3,7 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
 import com.example.tracker.GenreClassifier
 import com.example.ui.theme.WrappedTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +55,6 @@ import com.example.tracker.RepeatMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -85,11 +85,7 @@ fun NowPlayingCard(
 ) {
     val colors = WrappedTheme.colors
     val hasTrack = !state.isPlaceholderTrack()
-    val genreAccent = remember(state.currentGenre, hasTrack) {
-        if (hasTrack && !state.currentGenre.equals("Other", ignoreCase = true)) {
-            GenreClassifier.getColorForGenre(state.currentGenre)
-        } else colors.primary
-    }
+    val genreAccent = colors.primary
     val cleanArtistKey = GenreTags.cleanArtist(state.artist)
     var seekFraction by remember(state.trackTitle, cleanArtistKey, state.sourcePackage) {
         mutableStateOf<Float?>(null)
@@ -143,7 +139,7 @@ fun NowPlayingCard(
     Column(
         modifier
             .fillMaxWidth()
-            .frostedGlass(shape = RoundedCornerShape(28.dp), tint = genreAccent, elevated = true)
+            .frostedGlass(shape = RoundedCornerShape(22.dp), tint = genreAccent, elevated = true)
             .padding(20.dp)
             .testTag("now_playing_card"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -162,7 +158,7 @@ fun NowPlayingCard(
                 }
                 Text(
                     if (state.isActivelyPlaying) "Now playing"
-                    else if (hasTrack) "Paused" else "Ready when you are",
+                    else if (hasTrack) "Paused" else "Nothing playing",
                     color = if (state.isActivelyPlaying) colors.liveGreen else colors.textSecondary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
@@ -200,12 +196,12 @@ fun NowPlayingCard(
                 state.trackTitle,
                 state.artist,
                 state.artworkUrl,
-                Modifier.size(88.dp),
+                Modifier.size(76.dp),
                 color = genreAccent.copy(alpha = 0.28f),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    if (hasTrack) state.trackTitle else "Press play in YouTube Music",
+                    if (hasTrack) state.trackTitle else "Play a song in YouTube Music",
                     color = colors.textPrimary,
                     fontSize = 20.sp,
                     lineHeight = 26.sp,
@@ -214,7 +210,7 @@ fun NowPlayingCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (hasTrack) state.artist else "Your listening journal starts with a song.",
+                    if (hasTrack) state.artist else "Listening time appears here automatically.",
                     color = colors.textSecondary,
                     fontSize = 14.sp,
                     lineHeight = 20.sp,
@@ -226,16 +222,17 @@ fun NowPlayingCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(genreAccent.copy(alpha = if (colors.isDark) 0.26f else 0.16f))
-                            .border(0.75.dp, genreAccent.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .background(genreAccent.copy(alpha = if (colors.isDark) 0.12f else 0.08f))
+                            .border(0.75.dp, genreAccent.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
                             .padding(horizontal = 9.dp, vertical = 3.dp)
                     ) {
                         Text(
                             label,
-                            color = if (colors.isDark) colors.textPrimary else genreAccent,
-                            fontSize = 11.sp,
+                            color = colors.primary,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -313,8 +310,11 @@ fun NowPlayingCard(
                     Icon(
                         if (state.repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                         "${state.repeatMode.label}. Change repeat mode",
-                        tint = if (state.playbackControls.canRepeat && state.repeatMode != RepeatMode.OFF) genreAccent
-                            else colors.textSecondary,
+                        tint = when {
+                            !state.playbackControls.canRepeat -> colors.textMuted.copy(alpha = 0.45f)
+                            state.repeatMode != RepeatMode.OFF -> genreAccent
+                            else -> colors.textSecondary
+                        },
                     )
                 }
                 androidx.compose.material3.IconButton(
@@ -325,7 +325,7 @@ fun NowPlayingCard(
                     Icon(
                         Icons.Default.SkipPrevious,
                         "Previous track",
-                        tint = colors.textPrimary,
+                        tint = if (state.playbackControls.canGoPrevious) colors.textPrimary else colors.textMuted.copy(alpha = 0.45f),
                         modifier = Modifier.size(30.dp),
                     )
                 }
@@ -334,7 +334,7 @@ fun NowPlayingCard(
                     enabled = state.playbackControls.canPlayPause,
                     colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
                         containerColor = genreAccent,
-                        contentColor = Color.White,
+                        contentColor = colors.onPrimary,
                     ),
                     modifier = Modifier.size(60.dp),
                 ) {
@@ -350,7 +350,7 @@ fun NowPlayingCard(
                     enabled = state.playbackControls.canGoNext,
                     modifier = Modifier.size(48.dp),
                 ) {
-                    Icon(Icons.Default.SkipNext, "Next track", tint = colors.textPrimary, modifier = Modifier.size(30.dp))
+                    Icon(Icons.Default.SkipNext, "Next track", tint = if (state.playbackControls.canGoNext) colors.textPrimary else colors.textMuted.copy(alpha = 0.45f), modifier = Modifier.size(30.dp))
                 }
             }
             if (!state.playbackControls.canPlayPause)
@@ -386,20 +386,20 @@ fun PermissionBanner(
             modifier =
                 Modifier.size(40.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Brush.linearGradient(listOf(colors.primary, colors.coralAccent))),
+                    .background(colors.primary),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Default.Security,
                 contentDescription = "Permission Alert",
-                tint = Color.White,
+                tint = colors.onPrimary,
                 modifier = Modifier.size(20.dp),
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "Notification Access Required",
+                text = "Allow notification access",
                 color = colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
@@ -407,7 +407,7 @@ fun PermissionBanner(
             Text(
                 text = "Grant access to track YouTube Music playback automatically.",
                 color = colors.textSecondary,
-                fontSize = 11.sp,
+                fontSize = 12.sp,
                 lineHeight = 15.sp,
             )
         }
@@ -423,7 +423,7 @@ fun PermissionBanner(
                     vertical = 8.dp,
                 ),
         ) {
-            Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Enable", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.onPrimary)
         }
     }
 }
@@ -478,7 +478,7 @@ fun MiniPlaybackBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TrackArtwork(state.trackTitle, state.artist, state.artworkUrl, Modifier.size(40.dp))
-        Column(Modifier.weight(1f).clickable(onClick = onOpenPlayer)) {
+        Column(Modifier.weight(1f).heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Open player", onClick = onOpenPlayer), verticalArrangement = Arrangement.Center) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (state.isActivelyPlaying) {
                     AnimatedEqualizerBars(color = colors.liveGreen, isPlaying = true, barHeight = 11.dp)
@@ -505,7 +505,7 @@ fun MiniPlaybackBar(
             enabled = state.playbackControls.canGoPrevious,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(Icons.Default.SkipPrevious, "Previous track", tint = colors.textPrimary)
+            Icon(Icons.Default.SkipPrevious, "Previous track", tint = if (state.playbackControls.canGoPrevious) colors.textPrimary else colors.textMuted.copy(alpha = 0.45f))
         }
         androidx.compose.material3.IconButton(
             onClick = { onCommand(com.example.tracker.PlaybackCommand.PLAY_PAUSE) },
@@ -515,7 +515,7 @@ fun MiniPlaybackBar(
             Icon(
                 if (state.isActivelyPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                 if (state.isActivelyPlaying) "Pause playback" else "Resume playback",
-                tint = colors.textPrimary,
+                tint = if (state.playbackControls.canPlayPause) colors.textPrimary else colors.textMuted.copy(alpha = 0.45f),
             )
         }
         androidx.compose.material3.IconButton(
@@ -523,7 +523,7 @@ fun MiniPlaybackBar(
             enabled = state.playbackControls.canGoNext,
             modifier = Modifier.size(48.dp),
         ) {
-            Icon(Icons.Default.SkipNext, "Next track", tint = colors.textPrimary)
+            Icon(Icons.Default.SkipNext, "Next track", tint = if (state.playbackControls.canGoNext) colors.textPrimary else colors.textMuted.copy(alpha = 0.45f))
         }
     }
 }

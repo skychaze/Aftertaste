@@ -1,5 +1,6 @@
 package com.example.data
 
+import com.example.tracker.GenreTags
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -10,7 +11,8 @@ import androidx.room.PrimaryKey
         Index(value = ["date", "startTime"]),
         Index(value = ["year", "month", "startTime"]),
         Index(value = ["genre", "date"]),
-        Index(value = ["endTime"])
+        Index(value = ["endTime"]),
+        Index(value = ["trackKey"])
     ]
 )
 data class PlaybackSessionEntity(
@@ -32,5 +34,6 @@ data class PlaybackSessionEntity(
     val playCount: Int = 1,
     val sourcePackage: String = "com.google.android.apps.youtube.music",
     val dailyDurations: String? = null,
-    val isOpen: Boolean = true
+    val isOpen: Boolean = true,
+    val trackKey: String? = GenreTags.trackKey(artist, title)
 )

@@ -1,6 +1,6 @@
 # History tab
 
-History shows the selected 7, 30, or 90 calendar days with the period total first, daily average, and horizontally scrollable daily bars. Tap a day to open its tracks in a panel below the chart; the panel title is the pretty date (e.g. "Sun 6 Sep") and its rows are not genre-editable. Daily totals come from `daily_stats`; track details come from date-scoped session queries.
+History shows the selected 7, 30, or 90 calendar days with the period total first, daily average, and a chart covering every day. Tap the chart or Browse days to open the scrollable date picker. Tap a day to open its tracks in a panel below the chart; the panel title is the pretty date (e.g. "Sun 6 Sep") and its rows are not genre-editable. Daily totals come from `daily_stats`; track details come from date-scoped session queries.
 
 ## Sub-features
 
@@ -16,8 +16,8 @@ Tap `content-desc` "History" in the bottom navigation. The default range is 7 da
 ## Driving it with adb
 
 1. Switch to the tab and capture `last-seven-day-record.png`.
-2. Read each chart day and cross-check it against `daily_stats`, treating missing rows as zero.
-3. Change the range to 30 or 90 days and confirm the chart contains the selected number of calendar dates. Swipe horizontally to reach later dates.
+2. Tap Browse days. Read each day and cross-check it against `daily_stats`, treating missing rows as zero.
+3. Change the range to 30 or 90 days and confirm the chart contains the selected number of calendar dates. The picker opens at the newest day. Scroll back to reach the earliest date.
 4. Tap a day. Its track detail must contain only tracks with a contribution on that date.
 5. Compare the average with the displayed daily totals, using floored minutes.
 

@@ -139,11 +139,22 @@ object MusicGenreResolver {
 
             val outcome = resolveSources(cleanArtist, cleanTitle, cleanAlbum, dao)
             val result = outcome.resolution
-            val isFallback = result.source == "local" || result.source == "unknown"
+            val isFallback = result.source in setOf("local", "unknown", "artist_cache")
+            if (isFallback) {
+                dao?.getResolvedGenre(key)?.let { saved ->
+                    if (saved.source == "manual") return@withKeyLock saved.genre
+                    if (saved.genre.isNotBlank() && !saved.genre.equals("Other", true)) {
+                        if (outcome.hadNetworkError) return@withKeyLock saved.genre
+                        // A completed lookup found nothing better. Keep the label and restart its TTL.
+                        val source = saved.source.replaceFirst(Regex("^v[0-9]+_"), "")
+                        return@withKeyLock dao.putResolvedGenreIfNotManual(
+                            saved.copy(source = SOURCE_VERSION + source, resolvedAt = System.currentTimeMillis())
+                        )
+                    }
+                }
+            }
             if (isFallback && outcome.hadNetworkError) {
-                return@withKeyLock dao?.getResolvedGenre(key)
-                    ?.takeIf { it.source == "manual" }?.genre
-                    ?: result.genre
+                return@withKeyLock result.genre
             }
             val entity = ResolvedGenreEntity(
                 trackKey = key,
@@ -173,16 +184,18 @@ object MusicGenreResolver {
             onProgress(0, 0)
             return@withContext 0
         }
-        var updatedCount = 0
+        val updated = mutableSetOf<String>()
         unclassified.forEachIndexed { index, row ->
             val resolved = resolveGenre(row.artist, row.title, row.album, context)
             if (resolved.isNotBlank() && !resolved.equals("Other", ignoreCase = true)) {
-                val changed = repository.updateUnclassifiedSessionsForTrack(row.artist, row.title, resolved)
-                if (changed > 0) updatedCount++
+                // A new lookup may already have updated the track in the cache transaction.
+                repository.updateUnclassifiedSessionsForTrack(row.artist, row.title, resolved)
+                val key = GenreTags.trackKey(row.artist, row.title)
+                if (key != null && repository.hasAutomaticGenre(key, resolved)) updated.add(key)
             }
             onProgress(index + 1, unclassified.size)
         }
-        updatedCount
+        updated.size
     }
 
     internal fun parseMetadataGenre(rawMetadataGenre: String?, title: String): String? {
@@ -215,7 +228,7 @@ object MusicGenreResolver {
     }
 
     internal fun cacheTtlMs(source: String): Long =
-        if (source.endsWith("unknown") || source.endsWith("local")) FALLBACK_TTL_MS else REMOTE_TTL_MS
+        if (source.endsWith("unknown") || source.endsWith("local") || source.endsWith("artist_cache")) FALLBACK_TTL_MS else REMOTE_TTL_MS
 
     internal fun escapeLucenePhrase(value: String): String =
         value.replace("\\", "\\\\")

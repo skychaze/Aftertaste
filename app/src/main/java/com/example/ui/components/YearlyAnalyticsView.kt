@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +16,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
@@ -60,7 +58,7 @@ fun YearlyAnalyticsView(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ProposalTitle("Insights", "When music fits into your life.", Modifier.weight(1f))
+            ProposalTitle("Insights", "Listening trends by month and weekday.", Modifier.weight(1f))
             Box {
                 OutlinedButton(
                     onClick = { yearPickerOpen = true },
@@ -96,38 +94,18 @@ fun YearlyAnalyticsView(
             }
         }
 
-        // Wrapped Yearly Hero Poster Card
+        // Annual total
         Box(
             Modifier.fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(28.dp), tint = colors.primary, elevated = true)
+                .frostedGlass(shape = RoundedCornerShape(20.dp), tint = colors.primary, elevated = true)
         ) {
-            Canvas(Modifier.matchParentSize()) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(colors.primary.copy(alpha = if (colors.isDark) 0.40f else 0.22f), Color.Transparent),
-                        center = Offset(size.width * 0.88f, size.height * 0.22f),
-                        radius = size.width * 0.65f,
-                    ),
-                    radius = size.width * 0.65f,
-                    center = Offset(size.width * 0.88f, size.height * 0.22f),
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(colors.coralAccent.copy(alpha = if (colors.isDark) 0.26f else 0.14f), Color.Transparent),
-                        center = Offset(size.width * 0.12f, size.height * 0.90f),
-                        radius = size.width * 0.55f,
-                    ),
-                    radius = size.width * 0.55f,
-                    center = Offset(size.width * 0.12f, size.height * 0.90f),
-                )
-            }
             Column(
                 Modifier.fillMaxWidth().padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "TIME WITH MUSIC · ${state.selectedYear}",
-                    fontSize = 11.sp,
+                    "TOTAL LISTENING",
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     letterSpacing = 1.2.sp,
                     color = colors.primary,
@@ -138,29 +116,29 @@ fun YearlyAnalyticsView(
                     unitSize = 21.sp,
                 )
                 Text(
-                    "Across ${state.yearActiveDays} listening days in ${state.selectedYear}",
+                    "${state.yearActiveDays} ${if (state.yearActiveDays == 1) "active day" else "active days"} in ${state.selectedYear}",
                     fontSize = 14.sp,
                     color = colors.textSecondary,
                 )
             }
         }
 
-        // Frosted-glass Bento Stat Tiles
+        // Daily average and streak
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(
                 Modifier.weight(1f)
-                    .frostedGlass(shape = RoundedCornerShape(22.dp), tint = colors.cyanAccent)
+                    .frostedGlass(shape = RoundedCornerShape(16.dp), tint = colors.cyanAccent)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     "${state.yearAverageMinutesPerDay}m",
-                    fontSize = 30.sp,
+                    fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = colors.textPrimary,
                 )
                 Text(
-                    "Average on days you listened",
+                    "Per active day",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     color = colors.textSecondary,
@@ -168,7 +146,7 @@ fun YearlyAnalyticsView(
             }
             Column(
                 Modifier.weight(1f)
-                    .frostedGlass(shape = RoundedCornerShape(22.dp), tint = colors.amberAccent)
+                    .frostedGlass(shape = RoundedCornerShape(16.dp), tint = colors.amberAccent)
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -184,13 +162,13 @@ fun YearlyAnalyticsView(
                     )
                     Text(
                         "${state.currentStreakDays} ${if (state.currentStreakDays == 1) "day" else "days"}",
-                        fontSize = 28.sp,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = colors.textPrimary,
                     )
                 }
                 Text(
-                    "Current listening streak",
+                    "Current streak",
                     fontSize = 12.sp,
                     lineHeight = 18.sp,
                     color = colors.textSecondary,
@@ -219,9 +197,9 @@ fun YearlyAnalyticsView(
                         .padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    ProposalSectionHead("Your listening rhythm", "${state.selectedYear}")
+                    ProposalSectionHead("Monthly listening", "${state.selectedYear}")
                     Text(
-                        "Tap a month to inspect its listening time.",
+                        "Select a month for details.",
                         fontSize = 13.sp,
                         color = colors.textSecondary,
                     )
@@ -278,12 +256,12 @@ private fun MonthlyRhythm(
                 Modifier.width(48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(
-                        if (isSelected) colors.coralAccent.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
+                        if (isSelected) colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.12f)
                         else Color.Transparent
                     )
                     .border(
                         width = if (isSelected) 1.dp else 0.dp,
-                        color = if (isSelected) colors.coralAccent.copy(alpha = 0.45f) else Color.Transparent,
+                        color = if (isSelected) colors.primary.copy(alpha = 0.45f) else Color.Transparent,
                         shape = RoundedCornerShape(14.dp),
                     )
                     .clickable(role = Role.Button) { onSelectMonth(month.monthNumber) }
@@ -305,7 +283,7 @@ private fun MonthlyRhythm(
                             .clip(RoundedCornerShape(7.dp))
                             .background(
                                 if (isSelected)
-                                    Brush.verticalGradient(listOf(colors.coralAccent, colors.amberAccent))
+                                    Brush.verticalGradient(listOf(colors.primary, colors.primary))
                                 else
                                     Brush.verticalGradient(
                                         listOf(colors.primary.copy(alpha = 0.85f), colors.primary.copy(alpha = 0.4f))
@@ -315,7 +293,7 @@ private fun MonthlyRhythm(
                 }
                 Text(
                     month.monthName,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
                     color = if (isSelected) colors.textPrimary else colors.textSecondary,
                 )
@@ -372,7 +350,7 @@ private fun MonthDetail(
                 unitSize = 16.sp,
             )
             Text(
-                "${selected.activeDays} listening days. ${String.format(Locale.getDefault(), "%.1f%%", share * 100f)} of your $year listening.",
+                "${selected.activeDays} ${if (selected.activeDays == 1) "listening day" else "listening days"}. ${String.format(Locale.getDefault(), "%.1f%%", share * 100f)} of your $year listening.",
                 fontSize = 13.sp,
                 color = colors.textSecondary,
             )

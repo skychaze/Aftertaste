@@ -15,8 +15,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,12 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,7 +102,7 @@ fun GenrePieChartCard(
         modifier = modifier.fillMaxWidth().testTag("genre_analytics_card"),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        ProposalTitle("Your taste", "The music you keep coming back to.")
+        ProposalTitle("Your taste", "Listening time by genre, song and artist.")
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ProposalSegmentedControl(
@@ -122,7 +121,10 @@ fun GenrePieChartCard(
                 } ?: Spacer(Modifier.width(1.dp))
                 Row {
                     listOf(GenreScope.YEAR, GenreScope.ALL_TIME).forEach { scope ->
-                        TextButton(onClick = { onScopeSelected(scope) }) {
+                        TextButton(
+                            onClick = { onScopeSelected(scope) },
+                            modifier = Modifier.semantics { this.selected = scope == genreData.scope },
+                        ) {
                             Text(
                                 scope.label,
                                 color = if (scope == genreData.scope) colors.primary else colors.textSecondary,
@@ -139,8 +141,8 @@ fun GenrePieChartCard(
         if (genreData.genres.isEmpty()) {
             if (section == TasteSection.GENRES) {
                 JournalEmptyState(
-                    "Your taste starts here",
-                    "Listen as you normally do. Your genres, favourite artists and most played songs will build up here over time.",
+                    "No listening in this period",
+                    "Choose another period or play a song to start tracking.",
                 )
                 if (onSeedSampleData != null)
                     TextButton(onClick = onSeedSampleData) {
@@ -150,69 +152,15 @@ fun GenrePieChartCard(
         } else {
             // Animated Frosted-Glass "Sound Aura" Hero Card
             val auraPrimary = leader?.color ?: colors.primary
-            val auraSecondary = known.getOrNull(1)?.color ?: colors.coralAccent
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .frostedGlass(shape = RoundedCornerShape(28.dp), tint = auraPrimary, elevated = true)
+                    .frostedGlass(shape = RoundedCornerShape(20.dp), tint = auraPrimary, elevated = true)
             ) {
-                // Multi-color Wrapped aura glow inside the hero glass card
-                Canvas(Modifier.matchParentSize()) {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(auraPrimary.copy(alpha = if (colors.isDark) 0.42f else 0.24f), Color.Transparent),
-                            center = Offset(size.width * 0.85f, size.height * 0.25f),
-                            radius = size.width * 0.65f,
-                        ),
-                        radius = size.width * 0.65f,
-                        center = Offset(size.width * 0.85f, size.height * 0.25f),
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(auraSecondary.copy(alpha = if (colors.isDark) 0.26f else 0.16f), Color.Transparent),
-                            center = Offset(size.width * 0.12f, size.height * 0.9f),
-                            radius = size.width * 0.55f,
-                        ),
-                        radius = size.width * 0.55f,
-                        center = Offset(size.width * 0.12f, size.height * 0.9f),
-                    )
-                }
-
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    effectiveProfile.persona?.let { persona ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(100.dp))
-                                    .background(auraPrimary.copy(alpha = if (colors.isDark) 0.30f else 0.18f))
-                                    .border(1.dp, auraPrimary.copy(alpha = 0.6f), RoundedCornerShape(100.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    persona.title,
-                                    color = if (colors.isDark) Color.White else auraPrimary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.4.sp,
-                                )
-                            }
-                            if (effectiveProfile.diversityScore > 0) {
-                                Text(
-                                    "Mix ${effectiveProfile.diversityScore}%",
-                                    color = colors.textSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
-                        }
-                    }
-
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -220,23 +168,24 @@ fun GenrePieChartCard(
                     ) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                if (leader == null) "Still finding your sound" else leader.genreName,
-                                fontSize = 32.sp,
-                                lineHeight = 36.sp,
+                                leader?.genreName ?: "Unclassified",
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                fontSize = 27.sp,
+                                lineHeight = 32.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 letterSpacing = (-0.8).sp,
                                 color = colors.textPrimary,
                             )
                             Text(
-                                if (leader == null) "Label your songs to reveal your genre profile."
-                                else
-                                    "${String.format(Locale.getDefault(), "%.0f", leader.percentage)}% of your listening time. ${if (leader.percentage >= 50f) "Your listening centres on this genre." else "Your most listened-to labelled genre in this period."}",
+                                if (leader == null) "Choose a song to add a genre."
+                                else "${TimeFormatUtils.formatCompactDuration(leader.totalSeconds)} · ${String.format(Locale.getDefault(), "%.1f%%", leader.percentage)} of listening time",
                                 fontSize = 13.sp,
                                 lineHeight = 19.sp,
                                 color = colors.textSecondary,
                             )
                             Text(
-                                "${TimeFormatUtils.formatCompactDuration(genreData.totalSeconds)} recorded",
+                                "${TimeFormatUtils.formatCompactDuration(genreData.totalSeconds)} total",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = colors.textMuted,
@@ -245,24 +194,23 @@ fun GenrePieChartCard(
                         TasteRecord(
                             genres = genreData.genres,
                             animate = animationsEnabled,
-                            modifier = Modifier.size(94.dp),
+                            modifier = Modifier.size(80.dp),
                         )
                     }
 
-                    // Spotify Wrapped Story CTA
                     Button(
                         onClick = { showWrappedStory = true },
-                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("open_wrapped_story_button"),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("open_wrapped_story_button"),
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (colors.isDark) WrappedLime else colors.primary,
-                            contentColor = if (colors.isDark) Color(0xFF0A0A12) else Color.White,
+                            containerColor = colors.primary,
+                            contentColor = colors.onPrimary,
                         ),
                     ) {
                         Icon(Icons.Default.PlayArrow, null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "Play Your Taste Wrapped",
+                            "Play listening recap",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )
@@ -270,56 +218,13 @@ fun GenrePieChartCard(
                 }
             }
 
-            if (genreData.totalTracksTracked < 10) {
-                Text(
-                    "An early picture of your taste. It becomes more representative as you listen.",
-                    fontSize = 13.sp,
-                    color = colors.textSecondary,
-                )
-            }
         }
 
-        // Frosted-glass section tabs: Genres | Songs | Artists
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .frostedGlass(shape = RoundedCornerShape(16.dp))
-                .selectableGroup()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            TasteSection.entries.forEach { destination ->
-                val isSelected = section == destination
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (isSelected) colors.primary.copy(alpha = if (colors.isDark) 0.28f else 0.14f)
-                            else Color.Transparent
-                        )
-                        .border(
-                            width = if (isSelected) 1.dp else 0.dp,
-                            color = if (isSelected) colors.primary.copy(alpha = 0.55f) else Color.Transparent,
-                            shape = RoundedCornerShape(12.dp),
-                        )
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = { section = destination },
-                        )
-                        .heightIn(min = 44.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        destination.label,
-                        color = if (isSelected) (if (colors.isDark) Color.White else colors.primary) else colors.textSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                    )
-                }
-            }
-        }
+        ProposalSegmentedControl(
+            options = TasteSection.entries.map { it.label },
+            selectedIndex = section.ordinal,
+            onSelect = { section = TasteSection.entries[it] },
+        )
 
         when (section) {
             TasteSection.SONGS -> {
@@ -352,17 +257,7 @@ fun GenrePieChartCard(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         ProposalSectionHead(
                             "Listening breakdown",
-                            "Top ${minOf(3, genreData.genres.size)} genres",
-                        )
-                        val share = known.take(3).sumOf { it.percentage.toDouble() }
-                        Text(
-                            if (known.isEmpty())
-                                "Your songs are waiting for genre labels. Tap Unclassified to add them."
-                            else
-                                "Your top ${minOf(3, known.size)} labelled genres account for ${String.format(Locale.getDefault(), "%.0f%%", share)} of listening time.",
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = colors.textSecondary,
+                            "By listening time",
                         )
 
                         val preview =
@@ -383,7 +278,7 @@ fun GenrePieChartCard(
                                     Modifier
                                         .fillMaxWidth()
                                         .frostedGlass(
-                                            shape = RoundedCornerShape(20.dp),
+                                            shape = RoundedCornerShape(16.dp),
                                             tint = if (isChosen) genre.color else null,
                                             elevated = isChosen,
                                         )
@@ -409,7 +304,7 @@ fun GenrePieChartCard(
                                                 "${genreData.genres.indexOf(genre) + 1}",
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.ExtraBold,
-                                                color = if (colors.isDark) Color.White else genre.color,
+                                                color = colors.textPrimary,
                                             )
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -419,6 +314,7 @@ fun GenrePieChartCard(
                                             ) {
                                                 Text(
                                                     label,
+                                                    modifier = Modifier.weight(1f, fill = false),
                                                     fontWeight = FontWeight.ExtraBold,
                                                     fontSize = 16.sp,
                                                     color = colors.textPrimary,
@@ -448,7 +344,7 @@ fun GenrePieChartCard(
                                                 }
                                             }
                                             Text(
-                                                "${genre.trackCount} songs / ${TimeFormatUtils.formatCompactDuration(genre.totalSeconds)}",
+                                                "${genre.trackCount} ${if (genre.trackCount == 1) "song" else "songs"} · ${TimeFormatUtils.formatCompactDuration(genre.totalSeconds)}",
                                                 fontSize = 12.sp,
                                                 color = colors.textSecondary,
                                             )
@@ -495,7 +391,8 @@ fun GenrePieChartCard(
                         shape = RoundedCornerShape(16.dp),
                     ) {
                         Text(
-                            "Explore all ${genreData.genres.size} genres",
+                            if (genreData.genres.size == 1) "View genre details"
+                            else "Explore all ${genreData.genres.size} genres",
                             color = colors.textPrimary,
                             fontWeight = FontWeight.Bold,
                         )
@@ -541,16 +438,16 @@ fun GenrePieChartCard(
                                     enabled = !genreBackfill.isRunning,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = colors.amberAccent,
-                                        contentColor = Color(0xFF0B0B14),
+                                        containerColor = colors.primary,
+                                        contentColor = colors.onPrimary,
                                     ),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) {
                                     if (genreBackfill.isRunning) {
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(16.dp),
                                             strokeWidth = 2.dp,
-                                            color = Color(0xFF0B0B14),
+                                            color = colors.textSecondary,
                                         )
                                         Spacer(Modifier.width(8.dp))
                                         Text(
@@ -641,7 +538,7 @@ fun GenrePieChartCard(
                             )
                         }
                         Text(
-                            "${listeningDuration(genre.totalSeconds)} / ${genre.trackCount} songs",
+                            "${listeningDuration(genre.totalSeconds)} · ${genre.trackCount} ${if (genre.trackCount == 1) "song" else "songs"}",
                             fontSize = 13.sp,
                             color = colors.textSecondary,
                         )
@@ -706,7 +603,7 @@ private fun DaypartSummaryCard(dayparts: List<DaypartSlot>, peakLabel: String?) 
                     Text(
                         slot.label.replace("Late ", ""),
                         color = colors.textSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         maxLines = 1,
                     )
                 }
@@ -761,6 +658,6 @@ private fun TasteRecord(
         }
         drawCircle(colors.canvasBase, size.width * 0.25f)
         drawCircle(colors.primary, size.width * 0.21f)
-        drawCircle(Color.White, size.width * 0.06f)
+        drawCircle(colors.onPrimary, size.width * 0.06f)
     }
 }
