@@ -151,6 +151,8 @@ data class AnalyticsUiState(
     val todayTrackFeed: List<TodayTrackFeedItem> = emptyList(),
     val past7Days: List<DayChartItem> = emptyList(),
     val weekAverageMinutes: Int = 0,
+    val previousPeriodSeconds: Long? = null,
+    val listeningByDate: Map<String, Long> = emptyMap(),
     val historyRange: HistoryRange = HistoryRange.SEVEN_DAYS,
     val selectedHistoryDate: String? = null,
     val selectedDayTracks: List<UniqueTrackItem> = emptyList(),
@@ -356,9 +358,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .combine(_currentDate) { selection, today -> selection to today }
             .flatMapLatest { (selection, today) ->
                 val bounds = historyBounds(selection.range, today)
+                val priorStart = dateDaysAgo(selection.range.days, bounds.startDate)
                 val trackBounds = selection.date?.let { DateBounds(it, it) } ?: bounds
                 combine(
-                    repository.getDailyStatsBetween(bounds.startDate, bounds.endDate),
+                    repository.getDailyStatsBetween(priorStart, bounds.endDate),
                     scopedTracks(
                         trackBounds,
                         query = selection.query,
@@ -367,11 +370,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     ),
                 ) { stats, tracks ->
                     val days = buildHistoryDays(bounds, stats)
+                    val previous = stats.filter { it.date < bounds.startDate }
+                        .takeIf { it.isNotEmpty() }?.sumOf { it.totalPlayTimeSeconds }
                     val update: () -> Unit = {
                         if (selection.query == _historyQuery.value) {
                             _analyticsState.value =
                                 _analyticsState.value.copy(
                                     past7Days = days,
+                                    previousPeriodSeconds = previous,
                                     weekAverageMinutes =
                                         if (days.isEmpty()) 0
                                         else (days.sumOf { it.seconds } / 60L / days.size).toInt(),
@@ -452,6 +458,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             GenrePeriodAdjustments.adjustArtistAggregates(rows, sessions, bounds, limit = 5)
         }
 
+    internal fun journalFor(date: String): Flow<List<JournalEntry>> =
+        repository.getSessionsOverlappingRange(date, date, parseDate(date).time)
+            .mapLatest { rows ->
+                dayJournal(date, rows.filterNot {
+                    YouTubeHelper.isYouTubeVideoPackage(it.sourcePackage) || engine.isPlaceholderTitle(it.title)
+                })
+            }
+            .distinctUntilChanged()
+            .flowOn(Dispatchers.Default)
+
     private fun insightsSurface(): Flow<() -> Unit> =
         combine(_selectedYear, _currentDate) { year, today ->
                 year to today
@@ -463,6 +479,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     repository.getCurrentStreak(today, dateDaysAgo(1, today)),
                 ) { stats, years, streak ->
                     val summary = buildYearSummary(year, stats, streak)
+                    val totals = stats.associate { it.date to it.totalPlayTimeSeconds }
                     val update: () -> Unit = {
                         _analyticsState.value =
                             _analyticsState.value.copy(
@@ -472,6 +489,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                         .distinct()
                                         .sortedDescending(),
                                 yearTotalSeconds = summary.totalSeconds,
+                                listeningByDate = totals,
                                 yearActiveDays = summary.activeDays,
                                 yearAverageMinutesPerDay = summary.averageMinutes,
                                 monthlyBreakdown = summary.months,

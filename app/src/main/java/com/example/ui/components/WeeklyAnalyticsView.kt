@@ -171,6 +171,20 @@ fun HistoryHeader(
                 }
             }
 
+            state.previousPeriodSeconds?.let { previous ->
+                val difference = total - previous
+                val change = when {
+                    difference == 0L -> "Same listening time as"
+                    difference > 0L -> "${listeningDuration(difference)} more than"
+                    else -> "${listeningDuration(-difference)} less than"
+                }
+                Text(
+                    "$change the previous ${state.historyRange.days} days",
+                    color = colors.textSecondary,
+                    fontSize = 13.sp,
+                )
+            }
+
             // Compact visual activity spark-bar preview
             if (state.past7Days.isNotEmpty() && total > 0L) {
                 val maxSec = state.past7Days.maxOf { it.seconds }.coerceAtLeast(1L)

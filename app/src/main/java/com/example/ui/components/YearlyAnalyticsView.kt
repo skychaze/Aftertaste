@@ -38,6 +38,7 @@ fun YearlyAnalyticsView(
     onSelectYear: (Int) -> Unit,
     onSeedData: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDay: (String) -> Unit = {},
 ) {
     val colors = WrappedTheme.colors
     var yearPickerOpen by remember { mutableStateOf(false) }
@@ -218,6 +219,7 @@ fun YearlyAnalyticsView(
                     )
                 }
             }
+            ListeningCalendar(state.selectedYear, selectedMonth, state.listeningByDate, onOpenDay)
             if (state.weekdaySeconds.sum() > 0L) {
                 WeekdayListeningView(
                     year = state.selectedYear,

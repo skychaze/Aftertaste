@@ -52,6 +52,7 @@ import com.example.tracker.GenreTags
 import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.AppUpdateHeaderAction
 import com.example.ui.components.DailyListeningView
+import com.example.ui.components.DayJournalSheet
 import com.example.ui.components.GenrePieChartCard
 import com.example.ui.components.HistoryHeader
 import com.example.ui.components.MiniPlaybackBar
@@ -75,6 +76,7 @@ fun MusicTrackerScreen(
     val context = LocalContext.current
     val state by viewModel.analyticsState.collectAsStateWithLifecycle()
     val updateState by updateManager.state.collectAsStateWithLifecycle()
+    var journalDate by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTrack by remember { mutableStateOf<UniqueTrackItem?>(null) }
     val scrollStates = TrackerTab.entries.map { rememberLazyListState() }
     val tabStateHolder = rememberSaveableStateHolder()
@@ -239,6 +241,7 @@ fun MusicTrackerScreen(
                                         state,
                                         viewModel::selectYear,
                                         viewModel::seedSampleData,
+                                        onOpenDay = { journalDate = it },
                                     )
                                 TrackerTab.GENRES ->
                                     GenrePieChartCard(
@@ -283,6 +286,12 @@ fun MusicTrackerScreen(
             item(key = "bottom_space") { Spacer(Modifier.fillMaxWidth().height(8.dp)) }
         }
     }
+    }
+
+    journalDate?.let { date ->
+        val journal = remember(date, viewModel) { viewModel.journalFor(date) }
+        val entries by journal.collectAsStateWithLifecycle(initialValue = null)
+        DayJournalSheet(date, entries, { journalDate = null }) { selectedTrack = it }
     }
 
     selectedTrack?.let {
