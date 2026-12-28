@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.3](https://github.com/skychaze/Aftertaste/compare/v1.3.2...v1.3.3) (2026-12-28)
+
+
+### Features
+
+* bring Midnight and Daylight to AfterTaste with refractive glass controls ([#59](https://github.com/skychaze/Aftertaste/issues/59)) ([1bf9e67](https://github.com/skychaze/Aftertaste/commit/1bf9e676a6f3484943d8906f163e3390a568042a))
+
 ## [1.3.2](https://github.com/skychaze/Aftertaste/compare/v1.3.1...v1.3.2) (2026-12-27)
 
 
