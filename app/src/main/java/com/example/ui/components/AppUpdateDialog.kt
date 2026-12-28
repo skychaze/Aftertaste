@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -83,9 +84,10 @@ fun AppUpdateDialog(manager: AppUpdateManager, onDismiss: () -> Unit) {
     val colors = WrappedTheme.colors
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.fillMaxWidth().frostedGlass(shape = RoundedCornerShape(22.dp), elevated = true),
-            shape = RoundedCornerShape(22.dp),
-            color = colors.sheetSurface,
+            modifier = Modifier.fillMaxWidth().liquidModalSurface(RoundedCornerShape(28.dp)),
+            shape = RoundedCornerShape(28.dp),
+            color = Color.Transparent,
+            contentColor = colors.textPrimary,
             tonalElevation = 0.dp,
         ) {
             AppUpdateDialogContent(
@@ -134,7 +136,7 @@ fun AppUpdateDialogContent(
         Text(
             if (available) "Update AfterTaste" else "App updates",
             color = colors.textPrimary,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 23.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.5).sp,
@@ -279,10 +281,7 @@ fun AppUpdateHeaderAction(
         modifier =
             modifier
                 .size(48.dp)
-                .frostedGlass(
-                    shape = RoundedCornerShape(16.dp),
-                    tint = if (needsAttention) colors.amberAccent else null,
-                )
+                .clip(CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics {
                     contentDescription = "App updates"

@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -8,6 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.example.ui.components.LocalAnimationsEnabled
+import com.example.ui.components.computeAnimationsEnabled
 
 val LocalWrappedColors = staticCompositionLocalOf { DarkWrappedColors }
 
@@ -21,11 +24,11 @@ object WrappedTheme {
 private val WrappedDarkColorScheme = darkColorScheme(
     primary = DarkWrappedColors.primary,
     onPrimary = DarkWrappedColors.onPrimary,
-    primaryContainer = DarkWrappedColors.navSelectedPill,
+    primaryContainer = Color(0xFF233D52),
     onPrimaryContainer = DarkWrappedColors.textPrimary,
     secondary = DarkWrappedColors.cyanAccent,
     onSecondary = Color(0xFF090911),
-    secondaryContainer = DarkWrappedColors.glassSurfaceElevated,
+    secondaryContainer = Color(0xFF1F3546),
     onSecondaryContainer = DarkWrappedColors.textPrimary,
     tertiary = DarkWrappedColors.amberAccent,
     onTertiary = Color(0xFF090911),
@@ -38,7 +41,7 @@ private val WrappedDarkColorScheme = darkColorScheme(
     surfaceContainerHighest = DarkWrappedColors.glassSurfaceElevated,
     surfaceTint = DarkWrappedColors.primary,
     onSurface = DarkWrappedColors.textPrimary,
-    surfaceVariant = DarkWrappedColors.glassSurfaceElevated,
+    surfaceVariant = Color(0xFF1F3546),
     onSurfaceVariant = DarkWrappedColors.textSecondary,
     outline = DarkWrappedColors.textMuted,
 )
@@ -46,11 +49,11 @@ private val WrappedDarkColorScheme = darkColorScheme(
 private val WrappedLightColorScheme = lightColorScheme(
     primary = LightWrappedColors.primary,
     onPrimary = Color.White,
-    primaryContainer = LightWrappedColors.navSelectedPill,
+    primaryContainer = Color(0xFFC3DBEC),
     onPrimaryContainer = LightWrappedColors.textPrimary,
     secondary = LightWrappedColors.secondaryAccent,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFF7E6D8),
+    secondaryContainer = Color(0xFFD5E5F0),
     onSecondaryContainer = LightWrappedColors.textPrimary,
     tertiary = LightWrappedColors.amberAccent,
     onTertiary = Color.White,
@@ -63,7 +66,7 @@ private val WrappedLightColorScheme = lightColorScheme(
     surfaceContainerHighest = LightWrappedColors.glassSurfaceElevated,
     surfaceTint = LightWrappedColors.primary,
     onSurface = LightWrappedColors.textPrimary,
-    surfaceVariant = Color(0xFFF7E6D8),
+    surfaceVariant = Color(0xFFD5E5F0),
     onSurfaceVariant = LightWrappedColors.textSecondary,
     outline = LightWrappedColors.textMuted,
 )
@@ -75,11 +78,19 @@ fun MyApplicationTheme(
 ) {
     val wrappedColors = if (darkTheme) DarkWrappedColors else LightWrappedColors
     val materialScheme = if (darkTheme) WrappedDarkColorScheme else WrappedLightColorScheme
-    CompositionLocalProvider(LocalWrappedColors provides wrappedColors) {
+    val animationsEnabled = computeAnimationsEnabled()
+    CompositionLocalProvider(
+        LocalWrappedColors provides wrappedColors,
+        LocalAnimationsEnabled provides animationsEnabled,
+    ) {
         MaterialTheme(
             colorScheme = materialScheme,
             typography = Typography,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides wrappedColors.textPrimary,
+                content = content,
+            )
+        }
     }
 }

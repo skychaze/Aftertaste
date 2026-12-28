@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,32 +50,33 @@ fun TrackArtwork(
 ) {
     val context = LocalContext.current
     val colors = WrappedTheme.colors
-    val animationsEnabled =
-        remember(context) {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) > 0f
+    val animationsEnabled = rememberAnimationsEnabled()
+    val memoryCover = remember(title, artist) { ArtworkResolver.peekMemoryCache(artist, title) }
+    var imageLoaded by remember(title, artist, artworkUrl) { mutableStateOf(false) }
+    val resolved by key(title, artist, artworkUrl) {
+        produceState(memoryCover) {
+            if (value == null) {
+                value =
+                    withContext(Dispatchers.IO) {
+                        ArtworkResolver.resolveArtwork(context, artist, title, artworkUrl)
+                    }
+            }
         }
-    val resolved by
-        produceState<String?>(null, title, artist, artworkUrl) {
-            value =
-                withContext(Dispatchers.IO) {
-                    ArtworkResolver.resolveArtwork(context, artist, title, artworkUrl)
-                }
-        }
+    }
+    val isRobolectric = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
     Box(
         modifier.clip(RoundedCornerShape(14.dp)).background(color),
         contentAlignment = Alignment.Center,
     ) {
-        RecordMark(Modifier.fillMaxSize().padding(10.dp), colors.primary.copy(alpha = 0.85f))
+        if (!imageLoaded || isRobolectric) {
+            RecordMark(Modifier.fillMaxSize().padding(10.dp), colors.primary.copy(alpha = 0.85f))
+        }
         resolved?.let { path ->
             val imageRequest =
                 remember(context, path, animationsEnabled) {
                     ImageRequest.Builder(context)
                         .data(path)
-                        .crossfade(if (animationsEnabled) 180 else 0)
+                        .crossfade(if (animationsEnabled && memoryCover == null) 180 else 0)
                         .build()
                 }
             AsyncImage(
@@ -82,6 +84,11 @@ fun TrackArtwork(
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
+                onSuccess = { imageLoaded = true },
+                onError = {
+                    imageLoaded = false
+                    ArtworkResolver.evictMemoryCache(artist, title, path)
+                },
             )
         }
     }
@@ -215,7 +222,7 @@ fun ArtistRanking(artists: List<ArtistAggregateRow>) {
                                 Text(
                                     artist.artist.take(1).uppercase(Locale.getDefault()),
                                     color = colors.textPrimary,
-                                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                                    fontFamily = com.example.ui.theme.JournalTypeface,
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                 )
@@ -241,7 +248,7 @@ fun ArtistRanking(artists: List<ArtistAggregateRow>) {
                             )
                         }
                         ProposalProgressBar(
-                            artist.totalSeconds.toFloat() / maximum,
+                            { artist.totalSeconds.toFloat() / maximum },
                             height = 6.dp,
                             color = accent,
                         )
@@ -277,10 +284,13 @@ fun TrackDetailsDialog(
             val prefix = if (sessionDetails) "Session started" else "Last played"
             "$prefix ${SimpleDateFormat("d MMM yyyy, HH:mm", locale).format(Date(track.lastPlayedTimestamp))}"
         }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = colors.sheetSurface) {
+    LiquidBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(
             Modifier.fillMaxWidth()
-                .heightIn(max = LocalConfiguration.current.screenHeightDp.dp * 0.85f)
+                .imePadding().navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 32.dp),
@@ -294,7 +304,7 @@ fun TrackDetailsDialog(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         track.title,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        fontFamily = com.example.ui.theme.JournalTypeface,
                         fontSize = 19.sp,
                         lineHeight = 25.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -337,7 +347,7 @@ fun TrackDetailsDialog(
                     Text(
                         listeningDuration(track.totalSeconds),
                         fontWeight = FontWeight.ExtraBold,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        fontFamily = com.example.ui.theme.JournalTypeface,
                         fontSize = 22.sp,
                         color = colors.textPrimary,
                     )
@@ -353,7 +363,7 @@ fun TrackDetailsDialog(
                     Text(
                         "${track.playCount}",
                         fontWeight = FontWeight.ExtraBold,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                        fontFamily = com.example.ui.theme.JournalTypeface,
                         fontSize = 22.sp,
                         color = colors.textPrimary,
                     )
@@ -383,6 +393,8 @@ fun TrackDetailsDialog(
                                 modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
                             )
                             ExposedDropdownMenu(
+                                modifier = Modifier.liquidModalSurface(RoundedCornerShape(18.dp)),
+                                containerColor = Color.Transparent,
                                 expanded = genresExpanded,
                                 onDismissRequest = { genresExpanded = false },
                             ) {

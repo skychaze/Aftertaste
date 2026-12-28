@@ -14,7 +14,10 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -22,7 +25,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -36,10 +40,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import com.example.data.ArtistAggregateRow
 import com.example.ui.*
 import com.example.ui.theme.*
@@ -58,15 +67,14 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 
-private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF191311), color, 0.35f)
-
-private enum class WrappedSlide {
-    INTRO,
-    TOP_GENRE,
-    PALETTE,
-    DAYPART,
-    OBSESSION,
-    POSTER,
+private fun posterTint(color: Color) = androidx.compose.ui.graphics.lerp(Color(0xFF101A23), color, 0.35f)
+private enum class WrappedSlide(val sceneId: String) {
+    INTRO("star_pass"),
+    TOP_GENRE("neon_rain"),
+    PALETTE("aurora"),
+    DAYPART("mustard_train"),
+    OBSESSION("moon_tide"),
+    POSTER("golden_field"),
 }
 
 @Composable
@@ -95,6 +103,7 @@ fun WrappedStoryModal(
     }
     val pagerState = rememberPagerState(pageCount = { slides.size })
 
+    val latestDismiss by rememberUpdatedState(onDismiss)
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -102,12 +111,50 @@ fun WrappedStoryModal(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xFF140E0B))
+                .background(Color(0xFF101A23))
                 .testTag("wrapped_story_modal")
         ) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .semantics {
+                        customActions = buildList {
+                            if (pagerState.currentPage > 0) {
+                                add(
+                                    CustomAccessibilityAction("Previous page") {
+                                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
+                                        true
+                                    }
+                                )
+                            }
+                            add(
+                                CustomAccessibilityAction(
+                                    if (pagerState.currentPage < slides.lastIndex) "Next page" else "Close recap"
+                                ) {
+                                    if (pagerState.currentPage < slides.lastIndex) {
+                                        scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                                    } else {
+                                        latestDismiss()
+                                    }
+                                    true
+                                }
+                            )
+                        }
+                    }
+                    .pointerInput(slides, pagerState) {
+                        detectTapGestures { point ->
+                            if (point.y < 88.dp.toPx() || point.y > size.height - 80.dp.toPx()) return@detectTapGestures
+                            val page = pagerState.currentPage
+                            when {
+                                point.x < size.width * .32f && page > 0 ->
+                                    scope.launch { pagerState.animateScrollToPage(page - 1) }
+                                point.x > size.width * .68f && page < slides.lastIndex ->
+                                    scope.launch { pagerState.animateScrollToPage(page + 1) }
+                                point.x > size.width * .68f -> latestDismiss()
+                            }
+                        }
+                    },
             ) { page ->
                 val slide = slides[page]
                 val isCurrent = pagerState.currentPage == page
@@ -132,47 +179,6 @@ fun WrappedStoryModal(
                         )
                     }
                 }
-            }
-
-            // Tap zones for quick story navigation (top/middle left & right, leaving bottom CTA clickable)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.75f)
-                    .padding(top = 84.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.32f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            enabled = pagerState.currentPage > 0,
-                            onClickLabel = "Previous page",
-                        ) {
-                            if (pagerState.currentPage > 0) {
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage - 1) }
-                            }
-                        }
-                )
-                Spacer(Modifier.weight(0.36f))
-                Box(
-                    modifier = Modifier
-                        .weight(0.32f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = if (pagerState.currentPage < slides.lastIndex) "Next page" else "Close recap",
-                        ) {
-                            if (pagerState.currentPage < slides.lastIndex) {
-                                scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
-                            } else {
-                                onDismiss()
-                            }
-                        }
-                )
             }
 
             // Story progress bars + header
@@ -238,29 +244,25 @@ fun WrappedStoryModal(
                 }
             }
 
-            // Bottom navigation hint on non-final slides
-            if (pagerState.currentPage < slides.lastIndex) {
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(bottom = 24.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        "Tap or swipe to continue",
-                        color = Color.White.copy(alpha = 0.72f),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Icon(
-                        Icons.AutoMirrored.Filled.ArrowForward,
-                        null,
-                        tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
+            Row(
+                Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(bottom = 8.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = .35f)),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val page = pagerState.currentPage
+                TextButton(
+                    enabled = page > 0,
+                    onClick = { scope.launch { pagerState.animateScrollToPage(page - 1) } },
+                ) { Text("Previous", color = Color.White.copy(alpha = if (page > 0) 1f else .5f)) }
+                Text("${page + 1} / ${slides.size}", color = Color.White)
+                TextButton(onClick = {
+                    if (page == slides.lastIndex) latestDismiss()
+                    else scope.launch { pagerState.animateScrollToPage(page + 1) }
+                }) { Text(if (page == slides.lastIndex) "Done" else "Next", color = Color.White) }
             }
         }
     }
@@ -272,39 +274,51 @@ private fun WrappedSlideSurface(
     topGenreColor: Color,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val gradient = when (slide) {
-        WrappedSlide.INTRO -> listOf(Color(0xFF783F2C), Color(0xFF40271E), Color(0xFF191311))
-        WrappedSlide.TOP_GENRE -> listOf(androidx.compose.ui.graphics.lerp(Color(0xFF191311), topGenreColor, 0.32f), Color(0xFF37211A), Color(0xFF160F0D))
-        WrappedSlide.PALETTE -> listOf(Color(0xFF0A2438), Color(0xFF243336), Color(0xFF191311))
-        WrappedSlide.DAYPART -> listOf(Color(0xFF3B0E2B), Color(0xFF402121), Color(0xFF191311))
-        WrappedSlide.OBSESSION -> listOf(Color(0xFF3E180B), Color(0xFF442B20), Color(0xFF160F0D))
-        WrappedSlide.POSTER -> listOf(Color(0xFF40271E), Color(0xFF241915), Color(0xFF140E0B))
+    val scene = LocalScene.current?.catalog?.firstOrNull { it.id == slide.sceneId }
+    val gradientBrush = remember(topGenreColor) {
+        Brush.verticalGradient(listOf(Color(0x97081929), topGenreColor.copy(.22f), Color(0xf0101a23)))
     }
+    Box(Modifier.fillMaxSize().background(Color(0xff101a23))) {
+        coil.compose.AsyncImage(
+            scene?.url,
+            null,
+            Modifier.fillMaxSize(),
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+        )
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(gradient))
+            .background(gradientBrush)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 24.dp)
-            .padding(top = 74.dp, bottom = 64.dp),
+            .padding(top = 104.dp, bottom = 70.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.Center,
         content = content,
     )
+    }
 }
 
 @Composable
-private fun rememberSlideReveal(active: Boolean): Float {
+private fun rememberSlideRevealState(active: Boolean): State<Float> {
     val animationsEnabled = rememberAnimationsEnabled()
-    val anim = remember { Animatable(if (animationsEnabled) 0f else 1f) }
+    val anim = remember { Animatable(if (active && animationsEnabled) 0f else 1f) }
     LaunchedEffect(active, animationsEnabled) {
-        if (!animationsEnabled) {
+        if (!animationsEnabled || !active) {
             anim.snapTo(1f)
-        } else if (active) {
-            anim.snapTo(0f)
+        } else {
             anim.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
         }
     }
-    return anim.value
+    return anim.asState()
+}
+
+@Composable
+private fun RecapCounter(size: Int, text: () -> String) {
+    Text(
+        text(), color = WrappedLime, fontFamily = JournalTypeface, fontSize = size.sp,
+        fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp,
+    )
 }
 
 @Composable
@@ -313,8 +327,7 @@ private fun IntroSlide(
     periodSubtitle: String,
     active: Boolean,
 ) {
-    val reveal = rememberSlideReveal(active)
-    val animatedSeconds = (genreData.totalSeconds * reveal).toLong()
+    val reveal by rememberSlideRevealState(active)
     Column(
         modifier = Modifier.graphicsLayer {
             alpha = reveal
@@ -326,7 +339,7 @@ private fun IntroSlide(
         Text(
             "Your listening time",
             color = Color.White,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 36.sp,
             lineHeight = 42.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -341,14 +354,7 @@ private fun IntroSlide(
                 .padding(24.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    TimeFormatUtils.formatCompactDuration(animatedSeconds),
-                    color = WrappedLime,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                    fontSize = 54.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = (-2).sp,
-                )
+                RecapCounter(54) { TimeFormatUtils.formatCompactDuration((genreData.totalSeconds * reveal).toLong()) }
                 Text(
                     "Across ${genreData.totalTracksTracked} unique songs and ${genreData.genres.size} genres.",
                     color = Color.White.copy(alpha = 0.85f),
@@ -367,8 +373,7 @@ private fun TopGenreSlide(
     trend: GenreTrend?,
     active: Boolean,
 ) {
-    val reveal = rememberSlideReveal(active)
-    val animatedPct = leader.percentage * reveal
+    val reveal by rememberSlideRevealState(active)
     Column(
         modifier = Modifier.graphicsLayer {
             alpha = reveal
@@ -381,7 +386,7 @@ private fun TopGenreSlide(
         Text(
             leader.genreName,
             color = Color.White,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 46.sp,
             lineHeight = 50.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -391,13 +396,7 @@ private fun TopGenreSlide(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                String.format(Locale.getDefault(), "%.0f%%", animatedPct),
-                color = WrappedLime,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                fontSize = 48.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
+            RecapCounter(48) { String.format(Locale.getDefault(), "%.0f%%", leader.percentage * reveal) }
             trend?.badgeText()?.let { badge ->
                 StoryPill(badge, if (trend.direction == GenreTrendDirection.DOWN) WrappedCoral else WrappedCyan)
             }
@@ -416,13 +415,13 @@ private fun PaletteSlide(
     topGenres: List<GenreSliceData>,
     active: Boolean,
 ) {
-    val reveal = rememberSlideReveal(active)
+    val revealState = rememberSlideRevealState(active)
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
         StoryPill("GENRES", WrappedCyan)
         Text(
             "Your most played genres",
             color = Color.White,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 30.sp,
             lineHeight = 36.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -466,8 +465,12 @@ private fun PaletteSlide(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(((genre.percentage / 100f) * reveal).coerceIn(0.04f, 1f))
+                                .fillMaxWidth((genre.percentage / 100f).coerceIn(0.04f, 1f))
                                 .fillMaxHeight()
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    scaleX = revealState.value.coerceIn(0.04f, 1f)
+                                }
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(genre.color)
                         )
@@ -484,7 +487,7 @@ private fun DaypartSlide(
     peakLabel: String?,
     active: Boolean,
 ) {
-    val reveal = rememberSlideReveal(active)
+    val revealState = rememberSlideRevealState(active)
     val peak = peakLabel ?: "Evening"
     val slotColors = listOf(WrappedAmber, WrappedCyan, WrappedCoral, WrappedViolet)
     Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -492,7 +495,7 @@ private fun DaypartSlide(
         Text(
             "You listen most during $peak.",
             color = Color.White,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 34.sp,
             lineHeight = 40.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -532,8 +535,12 @@ private fun DaypartSlide(
                     ) {
                         Box(
                             Modifier
-                                .fillMaxWidth(((slot.percentage / 100f) * reveal).coerceIn(0.03f, 1f))
+                                .fillMaxWidth((slot.percentage / 100f).coerceIn(0.03f, 1f))
                                 .fillMaxHeight()
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    scaleX = revealState.value.coerceIn(0.03f, 1f)
+                                }
                                 .clip(RoundedCornerShape(5.dp))
                                 .background(accent)
                         )
@@ -550,11 +557,12 @@ private fun ObsessionSlide(
     topArtist: ArtistAggregateRow?,
     active: Boolean,
 ) {
-    val reveal = rememberSlideReveal(active)
+    val revealState = rememberSlideRevealState(active)
     Column(
         modifier = Modifier.graphicsLayer {
-            alpha = reveal
-            translationY = (1f - reveal) * 32f
+            val r = revealState.value
+            alpha = r
+            translationY = (1f - r) * 32f
         },
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
@@ -562,7 +570,7 @@ private fun ObsessionSlide(
         Text(
             "Your most played music",
             color = Color.White,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 32.sp,
             lineHeight = 38.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -635,7 +643,7 @@ private fun PosterSlide(
                 .clip(RoundedCornerShape(30.dp))
                 .background(
                     Brush.linearGradient(
-                        listOf(posterTint(primaryColor), Color(0xFF3D261D), Color(0xFF191311))
+                        listOf(posterTint(primaryColor), Color(0xFF16324A), Color(0xFF101A23))
                     )
                 )
                 .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(30.dp))
@@ -649,7 +657,7 @@ private fun PosterSlide(
             profile.persona?.let { persona ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(persona.badge, color = WrappedCyan, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
-                    Text(persona.title, fontFamily = androidx.compose.ui.text.font.FontFamily.Serif, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)
+                    Text(persona.title, fontFamily = com.example.ui.theme.JournalTypeface, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 32.sp)
                 }
             }
             if (top3.isNotEmpty()) {
@@ -694,7 +702,7 @@ private fun PosterSlide(
             onClick = onShare,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(26.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = WrappedLime, contentColor = Color(0xFF191311)),
+            colors = ButtonDefaults.buttonColors(containerColor = WrappedLime, contentColor = Color(0xFF101A23)),
         ) {
             Icon(Icons.Default.Share, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -728,92 +736,106 @@ private suspend fun shareWrappedPoster(
         runCatching {
             val width = 1080
             val height = 1350
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            val canvas = AndroidCanvas(bitmap)
-            val top3 = genreData.genres.filterNot { it.genreName.equals("Other", ignoreCase = true) }.take(3)
-            val primaryColor = posterTint(top3.firstOrNull()?.color ?: WrappedViolet).toArgb()
+            val bitmap = createBitmap(width, height)
+            try {
+                val canvas = AndroidCanvas(bitmap)
+                val top3 = genreData.genres.filterNot { it.genreName.equals("Other", ignoreCase = true) }.take(3)
+                val primaryColor = posterTint(top3.firstOrNull()?.color ?: WrappedViolet).toArgb()
 
-            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    0f, 0f, width.toFloat(), height.toFloat(),
-                    intArrayOf(primaryColor, 0xFF3D261D.toInt(), 0xFF191311.toInt()),
-                    floatArrayOf(0f, 0.55f, 1f),
-                    Shader.TileMode.CLAMP,
+                val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, 0f, width.toFloat(), height.toFloat(),
+                        intArrayOf(primaryColor, 0xFF16324A.toInt(), 0xFF101A23.toInt()),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                context.assets.open("aftertaste/scenes/${WrappedSlide.POSTER.sceneId}.webp").use { input ->
+                    android.graphics.BitmapFactory.decodeStream(input)?.let { photo ->
+                        try {
+                            val margin = (height - width) / 2f
+                            canvas.drawBitmap(photo, null, RectF(-margin, 0f, width + margin, height.toFloat()), Paint(Paint.FILTER_BITMAP_FLAG))
+                            bgPaint.alpha = 204
+                        } finally {
+                            photo.recycle()
+                        }
+                    }
+                }
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
+
+                val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF }
+                val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = 3f
+                    color = 0x55FFFFFF
+                }
+                val cardRect = RectF(72f, 96f, width - 72f, height - 96f)
+                canvas.drawRoundRect(cardRect, 56f, 56f, cardPaint)
+                canvas.drawRoundRect(cardRect, 56f, 56f, borderPaint)
+
+                val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = WrappedLime.toArgb()
+                    textSize = 34f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt()
+                    textSize = 72f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFF4EB.toInt()
+                    textSize = 42f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFC3AB9E.toInt()
+                    textSize = 32f
+                }
+
+                var y = 200f
+                canvas.drawText("AFTERTASTE RECAP · ${genreData.scope.label.uppercase(Locale.ROOT)}", 130f, y, labelPaint)
+                y += 110f
+                canvas.drawText(profile.persona?.title ?: "Your Sound Profile", 130f, y, titlePaint)
+                y += 64f
+                canvas.drawText(periodSubtitle, 130f, y, mutedPaint)
+
+                y += 110f
+                canvas.drawText("TOP GENRES", 130f, y, labelPaint)
+                y += 64f
+                top3.forEachIndexed { idx, slice ->
+                    canvas.drawText("${idx + 1}. ${slice.genreName}  —  ${slice.percentage.toInt()}%", 130f, y, bodyPaint)
+                    y += 68f
+                }
+
+                y += 60f
+                topArtist?.let {
+                    canvas.drawText("TOP ARTIST", 130f, y, labelPaint)
+                    y += 58f
+                    canvas.drawText(it.artist.take(28), 130f, y, bodyPaint)
+                    y += 88f
+                }
+                topTrack?.let {
+                    canvas.drawText("ON REPEAT", 130f, y, labelPaint)
+                    y += 58f
+                    canvas.drawText(it.title.take(28), 130f, y, bodyPaint)
+                    y += 88f
+                }
+
+                canvas.drawText(
+                    "TOTAL LISTENING: ${TimeFormatUtils.formatCompactDuration(genreData.totalSeconds)}",
+                    130f,
+                    height - 170f,
+                    labelPaint,
                 )
-            }
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bgPaint)
 
-            val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF }
-            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 3f
-                color = 0x55FFFFFF
+                val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
+                val file = File(dir, "aftertaste-wrapped.png")
+                FileOutputStream(file).use { out -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) }
+                FileProvider.getUriForFile(context, "${context.packageName}.update.fileprovider", file)
+            } finally {
+                bitmap.recycle()
             }
-            val cardRect = RectF(72f, 96f, width - 72f, height - 96f)
-            canvas.drawRoundRect(cardRect, 56f, 56f, cardPaint)
-            canvas.drawRoundRect(cardRect, 56f, 56f, borderPaint)
-
-            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = WrappedLime.toArgb()
-                textSize = 34f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFFFFFFF.toInt()
-                textSize = 72f
-                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-            }
-            val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFFFF4EB.toInt()
-                textSize = 42f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            }
-            val mutedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = 0xFFC3AB9E.toInt()
-                textSize = 32f
-            }
-
-            var y = 200f
-            canvas.drawText("AFTERTASTE RECAP · ${genreData.scope.label.uppercase(Locale.ROOT)}", 130f, y, labelPaint)
-            y += 110f
-            canvas.drawText(profile.persona?.title ?: "Your Sound Profile", 130f, y, titlePaint)
-            y += 64f
-            canvas.drawText(periodSubtitle, 130f, y, mutedPaint)
-
-            y += 110f
-            canvas.drawText("TOP GENRES", 130f, y, labelPaint)
-            y += 64f
-            top3.forEachIndexed { idx, slice ->
-                canvas.drawText("${idx + 1}. ${slice.genreName}  —  ${slice.percentage.toInt()}%", 130f, y, bodyPaint)
-                y += 68f
-            }
-
-            y += 60f
-            topArtist?.let {
-                canvas.drawText("TOP ARTIST", 130f, y, labelPaint)
-                y += 58f
-                canvas.drawText(it.artist.take(28), 130f, y, bodyPaint)
-                y += 88f
-            }
-            topTrack?.let {
-                canvas.drawText("ON REPEAT", 130f, y, labelPaint)
-                y += 58f
-                canvas.drawText(it.title.take(28), 130f, y, bodyPaint)
-                y += 88f
-            }
-
-            canvas.drawText(
-                "TOTAL LISTENING: ${TimeFormatUtils.formatCompactDuration(genreData.totalSeconds)}",
-                130f,
-                height - 170f,
-                labelPaint,
-            )
-
-            val dir = File(context.cacheDir, "shared_cards").apply { mkdirs() }
-            val file = File(dir, "aftertaste-wrapped.png")
-            FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 95, out) }
-            bitmap.recycle()
-            FileProvider.getUriForFile(context, "${context.packageName}.update.fileprovider", file)
         }.getOrNull()
     } ?: return
 

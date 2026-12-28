@@ -1,0 +1,506 @@
+[
+  {
+    "id": "golden_field",
+    "title": "Golden field",
+    "group": "Sunlit",
+    "tags": [
+      "warm indie pop",
+      "acoustic",
+      "hopeful"
+    ],
+    "accent": "#F6C39B",
+    "file": "aftertaste/scenes/golden_field.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "apricot_lake",
+    "title": "Apricot lake",
+    "group": "Sunlit",
+    "tags": [
+      "romantic",
+      "filmi",
+      "mellow"
+    ],
+    "accent": "#F6A472",
+    "file": "aftertaste/scenes/apricot_lake.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "terracotta_roofs",
+    "title": "Terracotta roofs",
+    "group": "Sunlit",
+    "tags": [
+      "Latin",
+      "folk pop",
+      "easygoing"
+    ],
+    "accent": "#F6C997",
+    "file": "aftertaste/scenes/terracotta_roofs.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "mustard_train",
+    "title": "Window seat",
+    "group": "Sunlit",
+    "tags": [
+      "nostalgic",
+      "road trip",
+      "folk"
+    ],
+    "accent": "#F6D781",
+    "file": "aftertaste/scenes/mustard_train.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "desert_wind",
+    "title": "Desert wind",
+    "group": "Sunlit",
+    "tags": [
+      "soul",
+      "desert blues",
+      "cinematic"
+    ],
+    "accent": "#F6B682",
+    "file": "aftertaste/scenes/desert_wind.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "pink_orchard",
+    "title": "Pink orchard",
+    "group": "Sunlit",
+    "tags": [
+      "playful",
+      "soft pop",
+      "spring"
+    ],
+    "accent": "#F6B6BD",
+    "file": "aftertaste/scenes/pink_orchard.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "sea_glass",
+    "title": "Sea glass",
+    "group": "Water",
+    "tags": [
+      "dream pop",
+      "intimate",
+      "chill"
+    ],
+    "accent": "#F6CAA9",
+    "file": "aftertaste/scenes/sea_glass.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "moon_tide",
+    "title": "Moon tide",
+    "group": "Water",
+    "tags": [
+      "sleep",
+      "ambient",
+      "nocturnal"
+    ],
+    "accent": "#D9CCF6",
+    "file": "aftertaste/scenes/moon_tide.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "black_sand",
+    "title": "Black sand",
+    "group": "Water",
+    "tags": [
+      "downtempo",
+      "trip hop",
+      "moody"
+    ],
+    "accent": "#DCF6F5",
+    "file": "aftertaste/scenes/black_sand.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "lagoon",
+    "title": "Lagoon",
+    "group": "Water",
+    "tags": [
+      "tropical house",
+      "reggae",
+      "bright"
+    ],
+    "accent": "#BEF6D3",
+    "file": "aftertaste/scenes/lagoon.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "rain_window",
+    "title": "Rain on glass",
+    "group": "Water",
+    "tags": [
+      "lo-fi",
+      "sad",
+      "piano"
+    ],
+    "accent": "#F6DDC8",
+    "file": "aftertaste/scenes/rain_window.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "koi",
+    "title": "Koi pond",
+    "group": "Water",
+    "tags": [
+      "meditation",
+      "instrumental",
+      "gentle"
+    ],
+    "accent": "#F6BA94",
+    "file": "aftertaste/scenes/koi.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "tea_mist",
+    "title": "Tea mist",
+    "group": "Earth",
+    "tags": [
+      "acoustic",
+      "indie folk",
+      "peaceful"
+    ],
+    "accent": "#F6E5D7",
+    "file": "aftertaste/scenes/tea_mist.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "pine_echo",
+    "title": "Pine echo",
+    "group": "Earth",
+    "tags": [
+      "folk",
+      "singer-songwriter",
+      "introspective"
+    ],
+    "accent": "#F6E2CF",
+    "file": "aftertaste/scenes/pine_echo.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "rain_leaves",
+    "title": "Rain leaves",
+    "group": "Earth",
+    "tags": [
+      "chill beats",
+      "bossa nova",
+      "organic"
+    ],
+    "accent": "#DDF67C",
+    "file": "aftertaste/scenes/rain_leaves.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "alpine_first_light",
+    "title": "First light",
+    "group": "Earth",
+    "tags": [
+      "orchestral",
+      "uplifting",
+      "epic"
+    ],
+    "accent": "#F6CABE",
+    "file": "aftertaste/scenes/alpine_first_light.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "lavender",
+    "title": "Lavender dusk",
+    "group": "Earth",
+    "tags": [
+      "romantic",
+      "soft rock",
+      "wistful"
+    ],
+    "accent": "#F6C1A1",
+    "file": "aftertaste/scenes/lavender.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "red_canyon",
+    "title": "Red canyon",
+    "group": "Earth",
+    "tags": [
+      "roots",
+      "country",
+      "blues rock"
+    ],
+    "accent": "#F6B597",
+    "file": "aftertaste/scenes/red_canyon.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "neon_rain",
+    "title": "Neon rain",
+    "group": "City",
+    "tags": [
+      "synthwave",
+      "dance pop",
+      "night drive"
+    ],
+    "accent": "#E8BAF6",
+    "file": "aftertaste/scenes/neon_rain.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "red_shift",
+    "title": "Red shift",
+    "group": "City",
+    "tags": [
+      "techno",
+      "phonk",
+      "high energy"
+    ],
+    "accent": "#F68484",
+    "file": "aftertaste/scenes/red_shift.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "metro",
+    "title": "Last metro",
+    "group": "City",
+    "tags": [
+      "garage",
+      "hip-hop",
+      "urban"
+    ],
+    "accent": "#F6C681",
+    "file": "aftertaste/scenes/metro.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "amber_windows",
+    "title": "Amber windows",
+    "group": "City",
+    "tags": [
+      "late night",
+      "R&B",
+      "quiet"
+    ],
+    "accent": "#97C0F6",
+    "file": "aftertaste/scenes/amber_windows.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "monsoon",
+    "title": "Monsoon street",
+    "group": "City",
+    "tags": [
+      "filmi",
+      "ghazal",
+      "longing"
+    ],
+    "accent": "#F6D095",
+    "file": "aftertaste/scenes/monsoon.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "rooftop",
+    "title": "Rooftop hour",
+    "group": "City",
+    "tags": [
+      "indie rock",
+      "summer",
+      "laid back"
+    ],
+    "accent": "#F6A895",
+    "file": "aftertaste/scenes/rooftop.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "star_pass",
+    "title": "Star pass",
+    "group": "Night",
+    "tags": [
+      "ambient electronic",
+      "expansive",
+      "cinematic"
+    ],
+    "accent": "#F6DDED",
+    "file": "aftertaste/scenes/star_pass.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "aurora",
+    "title": "Northern lights",
+    "group": "Night",
+    "tags": [
+      "progressive",
+      "electronic",
+      "ethereal"
+    ],
+    "accent": "#8BF6C2",
+    "file": "aftertaste/scenes/aurora.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "blue_hour",
+    "title": "Blue hour",
+    "group": "Night",
+    "tags": [
+      "jazz",
+      "reflective",
+      "melancholy"
+    ],
+    "accent": "#9FC6F6",
+    "file": "aftertaste/scenes/blue_hour.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "night_drive",
+    "title": "Night drive",
+    "group": "Night",
+    "tags": [
+      "alternative",
+      "dark pop",
+      "solitude"
+    ],
+    "accent": "#F6B0B4",
+    "file": "aftertaste/scenes/night_drive.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "lightning",
+    "title": "Electric storm",
+    "group": "Night",
+    "tags": [
+      "metal",
+      "hard rock",
+      "intense"
+    ],
+    "accent": "#F6BFB5",
+    "file": "aftertaste/scenes/lightning.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "campfire",
+    "title": "Embers",
+    "group": "Night",
+    "tags": [
+      "unplugged",
+      "folk rock",
+      "warmth"
+    ],
+    "accent": "#F6A887",
+    "file": "aftertaste/scenes/campfire.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "vinyl",
+    "title": "Velvet grooves",
+    "group": "Texture",
+    "tags": [
+      "jazz",
+      "classics",
+      "soul"
+    ],
+    "accent": "#F6BD97",
+    "file": "aftertaste/scenes/vinyl.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "prism",
+    "title": "Prism",
+    "group": "Texture",
+    "tags": [
+      "experimental",
+      "electronica",
+      "bright"
+    ],
+    "accent": "#F6C390",
+    "file": "aftertaste/scenes/prism.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "velvet",
+    "title": "Bordeaux",
+    "group": "Texture",
+    "tags": [
+      "R&B",
+      "sensual",
+      "ballad"
+    ],
+    "accent": "#F69B94",
+    "file": "aftertaste/scenes/velvet.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "ink",
+    "title": "Indigo drift",
+    "group": "Texture",
+    "tags": [
+      "ambient",
+      "chillwave",
+      "abstract"
+    ],
+    "accent": "#A1F1F6",
+    "file": "aftertaste/scenes/ink.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "club_light",
+    "title": "Bass room",
+    "group": "Texture",
+    "tags": [
+      "EDM",
+      "club",
+      "house"
+    ],
+    "accent": "#DBF677",
+    "file": "aftertaste/scenes/club_light.webp",
+    "width": 960,
+    "height": 960
+  },
+  {
+    "id": "strings",
+    "title": "Amber strings",
+    "group": "Texture",
+    "tags": [
+      "classical",
+      "acoustic",
+      "instrumental"
+    ],
+    "accent": "#F6BE86",
+    "file": "aftertaste/scenes/strings.webp",
+    "width": 960,
+    "height": 960
+  }
+]

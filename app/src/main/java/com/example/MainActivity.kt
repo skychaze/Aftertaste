@@ -8,10 +8,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.MainViewModel
-import com.example.ui.MusicTrackerScreen
+import com.example.ui.MidnightScreen
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 class MainActivity : ComponentActivity() {
 
@@ -24,9 +27,14 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         setContent {
-            val state by viewModel.analyticsState.collectAsStateWithLifecycle()
-            LaunchedEffect(state.isDarkTheme) {
-                if (state.isDarkTheme) {
+            val darkThemeFlow = remember(viewModel) {
+                viewModel.analyticsState.map { it.isDarkTheme }.distinctUntilChanged()
+            }
+            val isDarkTheme by darkThemeFlow.collectAsStateWithLifecycle(
+                initialValue = viewModel.analyticsState.value.isDarkTheme
+            )
+            LaunchedEffect(isDarkTheme) {
+                if (isDarkTheme) {
                     enableEdgeToEdge(
                         statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
                         navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -44,8 +52,8 @@ class MainActivity : ComponentActivity() {
                     )
                 }
             }
-            MyApplicationTheme(darkTheme = state.isDarkTheme) {
-                MusicTrackerScreen(
+            MyApplicationTheme(darkTheme = isDarkTheme) {
+                MidnightScreen(
                     viewModel = viewModel,
                     updateManager = (application as YTTrackerApplication).updateManager,
                 )

@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar" />
-    <style name="Theme.MyApplication.Light" parent="android:Theme.DeviceDefault.Light.NoActionBar" />
+    <style name="Theme.MyApplication" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#101A23</item>
+    </style>
+    <style name="Theme.MyApplication.Light" parent="android:Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">#DDE7EF</item>
+    </style>
 </resources>

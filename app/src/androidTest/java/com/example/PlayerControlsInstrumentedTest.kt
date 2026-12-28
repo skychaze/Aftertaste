@@ -29,6 +29,11 @@ class PlayerControlsInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val app = compose.activity.application as YTTrackerApplication
         val engine = app.trackerEngine
+        // Optional visual test fixture. No sample recordings or art ship in the app.
+        val cover = if (InstrumentationRegistry.getArguments().getString("referenceCover") == "true") {
+            requireNotNull(android.graphics.BitmapFactory.decodeFile(
+                java.io.File(app.cacheDir, "night-reference.jpg").path))
+        } else null
         val onlyYouTubeMusic = engine.uiState.value.filterOnlyYouTubeMusic
         val session = MediaSessionCompat(compose.activity, "Player controls")
         var requestedPosition = -1L
@@ -54,29 +59,40 @@ class PlayerControlsInstrumentedTest {
                 }
             }, Handler(Looper.getMainLooper()))
             session.setMetadata(MediaMetadataCompat.Builder()
-                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Starboy")
-                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "The Weeknd")
-                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, 240_000L)
+                .putString(MediaMetadataCompat.METADATA_KEY_TITLE, "Night Changes")
+                .putString(MediaMetadataCompat.METADATA_KEY_ARTIST, "One Direction")
+                .putLong(MediaMetadataCompat.METADATA_KEY_DURATION, 226_000L)
+                .apply { if (cover != null) putBitmap(MediaMetadataCompat.METADATA_KEY_ALBUM_ART, cover) }
                 .build())
             session.setRepeatMode(PlaybackStateCompat.REPEAT_MODE_NONE)
-            publishPosition(60_000L)
+            publishPosition(57_000L)
             val controller = MediaController(compose.activity, session.sessionToken.token as android.media.session.MediaSession.Token)
             engine.javaClass.getDeclaredMethod("switchActiveController", MediaController::class.java).apply {
                 isAccessible = true
             }.invoke(engine, controller)
         }
         try {
-            compose.waitUntil(10_000) { app.trackerEngine.uiState.value.trackTitle == "Starboy" }
-            val slider = compose.onNodeWithContentDescription("Playback position")
-            slider.performTouchInput { click(center.copy(x = width * 0.7f)) }
+            compose.waitUntil(10_000) { app.trackerEngine.uiState.value.trackTitle == "Night Changes" }
+            if (cover != null) {
+                compose.waitUntil(20_000) {
+                    com.example.tracker.ArtworkResolver.peekMemoryCache("One Direction", "Night Changes") != null
+                }
+            }
+            val slider = ".scroll .seek:not(:disabled)"
+            touch(slider, .7f)
             compose.waitUntil(5_000) { requestedPosition in 150_000L..190_000L }
-            slider.performTouchInput { swipe(center.copy(x = width * 0.7f), center.copy(x = width * 0.25f)) }
+            touch(slider, .7f, .25f)
             compose.waitUntil(5_000) { requestedPosition in 45_000L..75_000L }
-            compose.onNodeWithContentDescription("Repeat off. Change repeat mode").performClick()
+
+            if (InstrumentationRegistry.getArguments().getString("captureEvidence") == "true") {
+                android.os.SystemClock.sleep(900)
+                captureEvidence("midnight-player")
+            }
+            touch(".scroll .playing h1")
+            touch(".sheet [data-go=repeat]")
             compose.waitUntil(5_000) { app.trackerEngine.uiState.value.repeatMode == RepeatMode.ALL }
-            compose.onNodeWithContentDescription("Repeat all. Change repeat mode").performClick()
+            touch(".sheet [data-go=repeat]")
             compose.waitUntil(5_000) { app.trackerEngine.uiState.value.repeatMode == RepeatMode.ONE }
-            captureEvidence("player")
             instrumentation.runOnMainSync { session.setRepeatMode(PlaybackStateCompat.REPEAT_MODE_NONE) }
             compose.waitUntil(5_000) { app.trackerEngine.uiState.value.repeatMode == RepeatMode.OFF }
             instrumentation.runOnMainSync {
@@ -87,7 +103,7 @@ class PlayerControlsInstrumentedTest {
                     .build())
             }
             compose.waitUntil(5_000) { !engine.uiState.value.playbackControls.canSeek }
-            compose.onNodeWithContentDescription("Repeat off. Change repeat mode").performClick()
+            touch(".sheet [data-go=repeat]")
             compose.waitUntil(5_000) { customRepeatRequested && engine.uiState.value.repeatMode == RepeatMode.ONE }
         } finally {
             instrumentation.runOnMainSync {
@@ -117,6 +133,57 @@ class PlayerControlsInstrumentedTest {
         compose.runOnIdle { assertEquals("Night drive", selected) }
     }
 
+    // Resolve the element in CSS pixels, then send real Android input events to the WebView.
+    private fun touch(selector: String, start: Float = .5f, end: Float = start) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        fun find(view: android.view.View): android.webkit.WebView? {
+            if (view is android.webkit.WebView) return view
+            if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) find(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        val hit = java.util.concurrent.atomic.AtomicReference<FloatArray>()
+        compose.waitUntil(30_000) {
+            instrumentation.runOnMainSync {
+                val web = find(compose.activity.window.decorView) ?: return@runOnMainSync
+                val loc = IntArray(2)
+                web.getLocationOnScreen(loc)
+                web.evaluateJavascript("""
+                    (() => {
+                      const el = document.querySelector('#app $selector')
+                      if (!el || el.closest(".sheet")?.getAnimations().some(a=>a.playState==="running")) return null
+                      const r = el.getBoundingClientRect()
+                      return [r.left, r.top+r.height/2, r.width, devicePixelRatio]
+                    })()
+                """.trimIndent()) { result ->
+                    if (result.startsWith("[")) {
+                        val a = org.json.JSONArray(result)
+                        val scale = a.getDouble(3).toFloat()
+                        hit.set(floatArrayOf(loc[0]+a.getDouble(0).toFloat()*scale,
+                            loc[1]+a.getDouble(1).toFloat()*scale, a.getDouble(2).toFloat()*scale))
+                    }
+                }
+            }
+            hit.get() != null
+        }
+        val (left,y,width) = hit.get()
+        val down = android.os.SystemClock.uptimeMillis()
+        fun event(action: Int, fraction: Float) {
+            val event = android.view.MotionEvent.obtain(down,android.os.SystemClock.uptimeMillis(),
+                action,left+width*fraction,y,0)
+            event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.sendPointerSync(event)
+            event.recycle()
+        }
+        event(android.view.MotionEvent.ACTION_DOWN,start)
+        if (end != start) for (step in 1..10) {
+            android.os.SystemClock.sleep(24)
+            event(android.view.MotionEvent.ACTION_MOVE,start+(end-start)*step/10)
+        }
+        event(android.view.MotionEvent.ACTION_UP,end)
+    }
+
     private fun captureEvidence(name: String) {
         if (InstrumentationRegistry.getArguments().getString("captureEvidence") != "true") return
         compose.waitForIdle()
@@ -124,7 +191,9 @@ class PlayerControlsInstrumentedTest {
         val node = if (name == "genre-picker") {
             compose.onNodeWithText("Genre for this song").onParent()
         } else compose.onRoot()
-        val screenshot = node.captureToImage().asAndroidBitmap()
+        val screenshot = if (name == "midnight-player") {
+            instrumentation.uiAutomation.takeScreenshot()
+        } else node.captureToImage().asAndroidBitmap()
         java.io.File(instrumentation.targetContext.cacheDir, "$name.png").outputStream().use {
             screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
         }

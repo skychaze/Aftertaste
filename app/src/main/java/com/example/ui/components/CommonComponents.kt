@@ -1,9 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import com.example.tracker.GenreClassifier
 import com.example.ui.theme.WrappedTheme
@@ -35,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -55,6 +60,7 @@ import com.example.tracker.RepeatMode
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -82,10 +88,15 @@ fun NowPlayingCard(
     isLiked: Boolean = false,
     onLikeChanged: (Boolean) -> Unit = {},
     onSeek: (Long) -> Unit = {},
+    onOpenTrack: (() -> Unit)? = null,
 ) {
     val colors = WrappedTheme.colors
     val hasTrack = !state.isPlaceholderTrack()
-    val genreAccent = colors.primary
+    val genreAccent = sceneAccent() ?: remember(state.currentGenre, hasTrack, colors.primary) {
+        if (hasTrack && !state.currentGenre.equals("Other", ignoreCase = true)) {
+            GenreClassifier.getColorForGenre(state.currentGenre)
+        } else colors.primary
+    }
     val cleanArtistKey = GenreTags.cleanArtist(state.artist)
     var seekFraction by remember(state.trackTitle, cleanArtistKey, state.sourcePackage) {
         mutableStateOf<Float?>(null)
@@ -139,103 +150,49 @@ fun NowPlayingCard(
     Column(
         modifier
             .fillMaxWidth()
-            .frostedGlass(shape = FeatureShape, tint = genreAccent, elevated = true)
-            .padding(14.dp)
             .testTag("now_playing_card"),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (state.isActivelyPlaying) {
-                    AnimatedEqualizerBars(color = colors.liveGreen, isPlaying = true, barHeight = 13.dp)
-                }
-                Text(
-                    if (state.isActivelyPlaying) "Now playing"
-                    else if (hasTrack) "Paused" else "Nothing playing",
-                    color = if (state.isActivelyPlaying) colors.liveGreen else colors.textSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+            val details = if (hasTrack && onOpenTrack != null) {
+                Modifier.clickable(role = Role.Button, onClickLabel = "Song details", onClick = onOpenTrack)
+            } else Modifier
+            if (hasTrack && LocalScene.current?.photo == true) {
+                TrackArtwork(state.trackTitle, state.artist, state.artworkUrl, Modifier.size(76.dp, 44.dp).then(details))
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hasTrack && GenreTags.trackKey(state.artist, state.trackTitle) != null) {
-                    IconToggleButton(
-                        checked = isLiked,
-                        onCheckedChange = onLikeChanged,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                            if (isLiked) "Unlike song" else "Like song",
-                            tint = if (isLiked) colors.coralAccent else colors.textSecondary,
-                        )
-                    }
-                }
-                androidx.compose.material3.IconButton(onClick = onOpenYtMusic) {
-                    Icon(
-                        Icons.AutoMirrored.Filled.OpenInNew,
-                        "Open YouTube Music",
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            TrackArtwork(
-                state.trackTitle,
-                state.artist,
-                state.artworkUrl,
-                Modifier.size(if (hasTrack) 104.dp else 64.dp),
-                color = genreAccent.copy(alpha = 0.28f),
-            )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.weight(1f).then(details)) {
                 Text(
-                    if (hasTrack) state.trackTitle else "Play a song in YouTube Music",
+                    if (hasTrack) state.trackTitle else "Ready when you are",
                     color = colors.textPrimary,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
-                    fontSize = 24.sp,
-                    lineHeight = 28.sp,
-                    fontWeight = FontWeight.Normal,
+                    fontSize = 26.sp,
+                    lineHeight = 30.sp,
+                    fontWeight = FontWeight.ExtraBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    if (hasTrack) state.artist else "Listening time appears here automatically.",
+                    if (hasTrack) state.artist else "Press play in YouTube Music",
                     color = colors.textSecondary,
                     fontSize = 14.sp,
-                    lineHeight = 20.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (hasTrack) {
-                    val label = if (state.currentGenre.equals("Other", ignoreCase = true)) "Unclassified" else state.currentGenre
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(genreAccent.copy(alpha = if (colors.isDark) 0.12f else 0.08f))
-                            .border(0.75.dp, genreAccent.copy(alpha = 0.22f), RoundedCornerShape(10.dp))
-                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                    ) {
-                        Text(
-                            label,
-                            color = colors.primary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
+            }
+            if (hasTrack && GenreTags.trackKey(state.artist, state.trackTitle) != null) {
+                IconToggleButton(
+                    checked = isLiked,
+                    onCheckedChange = onLikeChanged,
+                    modifier = Modifier.size(48.dp).frostedGlass(),
+                ) {
+                    Icon(
+                        if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                        if (isLiked) "Unlike song" else "Like song",
+                        tint = if (isLiked) colors.coralAccent else colors.textPrimary,
+                    )
                 }
             }
         }
@@ -243,6 +200,25 @@ fun NowPlayingCard(
             if (state.trackDurationMs > 0L) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     key(state.trackTitle, cleanArtistKey, state.sourcePackage) {
+                        val rail = androidx.compose.ui.graphics.rememberGraphicsLayer()
+                        val source = remember(rail) { Backdrop(rail) }
+                        val isSeeking by remember { derivedStateOf { seekFraction != null } }
+                        val thumbScale by animateFloatAsState(
+                            targetValue = if (isSeeking) 1.24f else 1f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "seekThumbScale",
+                        )
+                        val thumbShape = RoundedCornerShape(50)
+                        val thumbSheen = remember(genreAccent) {
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(.72f),
+                                    genreAccent.copy(.25f),
+                                    Color.White.copy(.13f),
+                                    genreAccent.copy(.82f),
+                                )
+                            )
+                        }
                         Slider(
                             value = progress,
                             onValueChange = {
@@ -263,11 +239,15 @@ fun NowPlayingCard(
                             colors = seekColors,
                             interactionSource = seekInteractionSource,
                             thumb = {
-                                SliderDefaults.Thumb(
-                                    interactionSource = seekInteractionSource,
-                                    colors = seekColors,
-                                    enabled = state.playbackControls.canSeek,
-                                    thumbSize = DpSize(12.dp, 12.dp),
+                                Box(
+                                    Modifier
+                                        .size(32.dp, 23.dp)
+                                        .graphicsLayer {
+                                            scaleX = thumbScale
+                                            scaleY = thumbScale
+                                        }
+                                        .liquidSurface(source, lens = true, pressed = isSeeking, shape = thumbShape)
+                                        .background(thumbSheen)
                                 )
                             },
                             track = {
@@ -275,7 +255,8 @@ fun NowPlayingCard(
                                     sliderState = it,
                                     colors = seekColors,
                                     enabled = state.playbackControls.canSeek,
-                                    modifier = Modifier.height(4.dp),
+                                    modifier = Modifier.height(5.dp).capture(source),
+                                    thumbTrackGapSize = 0.dp,
                                 )
                             },
                             modifier = Modifier.fillMaxWidth().semantics {
@@ -300,7 +281,7 @@ fun NowPlayingCard(
             }
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 androidx.compose.material3.IconButton(
@@ -321,7 +302,7 @@ fun NowPlayingCard(
                 androidx.compose.material3.IconButton(
                     onClick = { onPlaybackCommand(com.example.tracker.PlaybackCommand.PREVIOUS) },
                     enabled = state.playbackControls.canGoPrevious,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(48.dp).frostedGlass(),
                 ) {
                     Icon(
                         Icons.Default.SkipPrevious,
@@ -334,11 +315,10 @@ fun NowPlayingCard(
                     onClick = { onPlaybackCommand(com.example.tracker.PlaybackCommand.PLAY_PAUSE) },
                     enabled = state.playbackControls.canPlayPause,
                     colors = androidx.compose.material3.IconButtonDefaults.filledIconButtonColors(
-                        containerColor = colors.primary,
-                        contentColor = colors.onPrimary,
+                        containerColor = genreAccent.copy(.36f),
+                        contentColor = colors.textPrimary,
                     ),
-                    shape = RoundedCornerShape(22.dp),
-                    modifier = Modifier.size(60.dp),
+                    modifier = Modifier.size(54.dp).frostedGlass(),
                 ) {
                     Icon(
                         if (state.isActivelyPlaying) Icons.Default.Pause
@@ -350,9 +330,13 @@ fun NowPlayingCard(
                 androidx.compose.material3.IconButton(
                     onClick = { onPlaybackCommand(com.example.tracker.PlaybackCommand.NEXT) },
                     enabled = state.playbackControls.canGoNext,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(48.dp).frostedGlass(),
                 ) {
                     Icon(Icons.Default.SkipNext, "Next track", tint = if (state.playbackControls.canGoNext) colors.textPrimary else colors.textMuted.copy(alpha = 0.45f), modifier = Modifier.size(30.dp))
+                }
+                androidx.compose.material3.IconButton(onClick = onOpenYtMusic) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, "Open YouTube Music",
+                        tint = colors.textSecondary, modifier = Modifier.size(20.dp))
                 }
             }
             if (!state.playbackControls.canPlayPause)
@@ -362,7 +346,7 @@ fun NowPlayingCard(
                     fontSize = 12.sp,
                 )
         } else {
-            androidx.compose.material3.TextButton(onClick = onOpenYtMusic) {
+            androidx.compose.material3.TextButton(onClick = onOpenYtMusic, modifier = Modifier.semantics { contentDescription = "Open YouTube Music" }) {
                 Text("Open YouTube Music", fontWeight = FontWeight.Bold)
             }
         }
@@ -473,8 +457,6 @@ fun MiniPlaybackBar(
     } else colors.primary
     Row(
         Modifier.fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .frostedGlass(shape = RoundedCornerShape(20.dp), tint = accent, elevated = true)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),

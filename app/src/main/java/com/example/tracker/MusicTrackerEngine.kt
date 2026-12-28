@@ -571,7 +571,7 @@ class MusicTrackerEngine private constructor(
                     onTrackDiscovered(title, artist, album, pkg, isYtMusic)
                     return@post
                 }
-                val existingCached = ArtworkResolver.getCachedArtwork(context, cleanedArtist, title)
+                val existingCached = ArtworkResolver.peekMemoryCache(cleanedArtist, title)
                 if (existingCached != null) {
                     onTrackDiscovered(title, artist, album, pkg, isYtMusic, directArtUrl = existingCached)
                 } else {
@@ -887,7 +887,7 @@ class MusicTrackerEngine private constructor(
                 _uiState.update {
                     it.copy(trackTitle = title, artist = cleanArtist.ifBlank { if (changed) "" else it.artist }, album = rawAlbum,
                         sourcePackage = pkg, isYouTubeMusicSource = isYt,
-                        artworkUrl = artwork ?: ArtworkResolver.getCachedArtwork(context, cacheArtist, title),
+                        artworkUrl = artwork ?: ArtworkResolver.peekMemoryCache(cacheArtist, title),
                         currentGenre = if (changed) GenreClassifier.classify(cleanArtist, title, rawAlbum) else it.currentGenre)
                 }
                 if (changed || (isPlaceholderArtist(display.artist) && !isPlaceholderArtist(cleanArtist))) {
@@ -934,7 +934,7 @@ class MusicTrackerEngine private constructor(
         if (isPlaceholderArtist(cleanedArtist)) {
             return artUri
         }
-        val existingCached = ArtworkResolver.getCachedArtwork(context, cleanedArtist, title)
+        val existingCached = ArtworkResolver.peekMemoryCache(cleanedArtist, title)
         if (existingCached != null) {
             return existingCached
         }

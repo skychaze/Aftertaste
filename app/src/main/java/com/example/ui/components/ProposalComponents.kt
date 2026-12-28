@@ -62,7 +62,7 @@ fun ProposalTitle(
                 title,
                 modifier = Modifier.weight(1f).semantics { heading() },
                 color = colors.textPrimary,
-                fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+                fontFamily = com.example.ui.theme.JournalTypeface,
                 fontSize = 32.sp,
                 fontWeight = FontWeight.Normal,
                 letterSpacing = (-1.1).sp,
@@ -70,7 +70,7 @@ fun ProposalTitle(
             status?.invoke()
         }
         Spacer(Modifier.height(2.dp))
-        Text(subtitle, color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
+        if (subtitle.isNotEmpty()) Text(subtitle, color = colors.textSecondary, fontSize = 14.sp, lineHeight = 20.sp)
     }
 }
 
@@ -120,14 +120,14 @@ fun ProposalTotal(
 
 @Composable
 fun ProposalProgressBar(
-    progress: Float,
+    progress: () -> Float,
     modifier: Modifier = Modifier,
     height: androidx.compose.ui.unit.Dp = 7.dp,
     color: Color = WrappedTheme.colors.primary,
     trackColor: Color = WrappedTheme.colors.trackBarBg,
 ) {
     LinearProgressIndicator(
-        progress = { progress.coerceIn(0f, 1f) },
+        progress = { progress().coerceIn(0f, 1f) },
         modifier = modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(height / 2)),
         color = color,
         trackColor = trackColor,
@@ -198,7 +198,7 @@ fun ProposalSectionHead(
             title,
             modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp),
             color = colors.textPrimary,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 22.sp,
             fontWeight = FontWeight.Normal,
             letterSpacing = (-0.4).sp,
@@ -240,7 +240,7 @@ fun SlimTrackRow(
             )
             Spacer(Modifier.width(9.dp))
         }
-        TrackArtwork(title, artist, artworkUrl, Modifier.size(54.dp), color = artColor.copy(alpha = 0.22f))
+        TrackArtwork(title, artist, artworkUrl, Modifier.size(60.dp, 40.dp), color = artColor.copy(alpha = 0.22f))
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(

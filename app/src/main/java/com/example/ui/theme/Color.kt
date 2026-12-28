@@ -5,15 +5,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 // Accents for charts and the listening recap.
-val WrappedViolet = Color(0xFF988AF4)
-val WrappedIndigo = Color(0xFF5747C5)
-val WrappedMagenta = Color(0xFFE8557D)
-val WrappedCoral = Color(0xFFFF92A5)
-val WrappedLime = Color(0xFFFFBE98)
-val WrappedCyan = Color(0xFF81DBDB)
-val WrappedMint = Color(0xFF65D6AF)
-val WrappedAmber = Color(0xFFF3BB70)
-val WrappedOrange = Color(0xFFE58D57)
+val WrappedViolet = Color(0xFF9D4EDD)
+val WrappedIndigo = Color(0xFF155A80)
+val WrappedMagenta = Color(0xFFFF2E63)
+val WrappedCoral = Color(0xFFFF4D6D)
+val WrappedLime = Color(0xFF80DCCF)
+val WrappedCyan = Color(0xFF8DDEFC)
+val WrappedMint = Color(0xFF78DBBF)
+val WrappedAmber = Color(0xFFF5BD82)
+val WrappedOrange = Color(0xFFFF6D00)
 
 @Immutable
 data class WrappedColors(
@@ -21,6 +21,7 @@ data class WrappedColors(
     val canvasBase: Color,
     val glassSurface: Color,
     val glassSurfaceElevated: Color,
+    val glassHighlightTop: Color,
     val glassBorder: Color,
     val glassBorderSubtle: Color,
     val primary: Color,
@@ -38,8 +39,8 @@ data class WrappedColors(
     val goalSurface: Color,
     val navSurface: Color,
     val navInk: Color,
-    val tabHighlight: Color = Color(0xFFFFB78F),
-    val tabInk: Color = Color(0xFF39190E),
+    val tabHighlight: Color = Color(0xFF96DEFF),
+    val tabInk: Color = Color(0xFF0C2130),
     val navSelectedPill: Color,
     val sheetSurface: Color,
     val scrim: Color,
@@ -47,81 +48,87 @@ data class WrappedColors(
 
 val DarkWrappedColors = WrappedColors(
     isDark = true,
-    goalSurface = Color(0xFF312621),
-    canvasBase = Color(0xFF191311),
-    glassSurface = Color(0xFF251D19),
-    glassSurfaceElevated = Color(0xFF312621),
-    glassBorder = Color(0xFF56453B),
-    glassBorderSubtle = Color(0xFF42342D),
-    primary = Color(0xFFFFB78F),
-    onPrimary = Color(0xFF401305),
-    secondaryAccent = Color(0xFF80DCC1),
-    coralAccent = Color(0xFFFF8FA8),
-    cyanAccent = Color(0xFF83D2E5),
-    amberAccent = Color(0xFFF1BA73),
-    liveGreen = Color(0xFF73DAB5),
-    textPrimary = Color(0xFFFFF4EB),
-    textSecondary = Color(0xFFE3CFC3),
-    textMuted = Color(0xFFC3AB9E),
-    trackBarBg = Color(0xFF554238),
-    divider = Color(0xFF46362F),
-    navSurface = Color(0xFF392B25),
-    navInk = Color(0xFFFFF7EF),
-    navSelectedPill = Color(0xFF59301F),
-    sheetSurface = Color(0xFF291F1A),
+    canvasBase = Color(0xFF101A23),
+    glassSurface = Color(0x9A203646),
+    glassSurfaceElevated = Color(0xD51C3242),
+    glassHighlightTop = Color(0x19FFFFFF),
+    glassBorder = Color(0x1EFFFFFF),
+    glassBorderSubtle = Color(0x10FFFFFF),
+    primary = Color(0xFF96DEFF),
+    onPrimary = Color(0xFF0C2130),
+    secondaryAccent = Color(0xFF80DCCF),
+    coralAccent = Color(0xFFFF9EAE),
+    cyanAccent = Color(0xFF8DDEFC),
+    amberAccent = Color(0xFFF5BD82),
+    liveGreen = Color(0xFF78DBBF),
+    textPrimary = Color(0xFFF4F9FE),
+    textSecondary = Color(0xFFBECFDD),
+    textMuted = Color(0xFF9FB3C5),
+    trackBarBg = Color(0x28FFFFFF),
+    divider = Color(0x1EFFFFFF),
+    goalSurface = Color(0x9A203646),
+    navSurface = Color(0xEB101E2B),
+    navInk = Color(0xFFF4F9FE),
+    tabHighlight = Color(0xFF96DEFF),
+    tabInk = Color(0xFF0C2130),
+    navSelectedPill = Color(0x3696DEFF),
+    sheetSurface = Color(0xFF172B3C),
     scrim = Color(0x9905050A),
 )
 
 val LightWrappedColors = WrappedColors(
     isDark = false,
-    navSurface = Color(0xFFFFE0C6),
-    navInk = Color(0xFF41232A),
-    goalSurface = Color(0xFFFBE4CE),
-    canvasBase = Color(0xFFFFF8EE),
-    glassSurface = Color(0xFFFFFDF9),
-    glassSurfaceElevated = Color(0xFFFFFFFF),
-    glassBorder = Color(0xFFE5CBB8),
-    glassBorderSubtle = Color(0xFFF1DFD1),
-    primary = Color(0xFFA1351E),
+    canvasBase = Color(0xFFDDE7EF),
+    glassSurface = Color(0xC4FFFFFF),
+    glassSurfaceElevated = Color(0xE8FFFFFF),
+    glassHighlightTop = Color(0xF5FFFFFF),
+    glassBorder = Color(0xCCFFFFFF),
+    glassBorderSubtle = Color(0x26155A80),
+    primary = Color(0xFF155A80),
     onPrimary = Color(0xFFFFFFFF),
-    secondaryAccent = Color(0xFF126D5E),
-    coralAccent = Color(0xFFB6204C),
-    cyanAccent = Color(0xFF006784),
-    amberAccent = Color(0xFF915310),
-    liveGreen = Color(0xFF087356),
-    textPrimary = Color(0xFF2C1C19),
-    textSecondary = Color(0xFF594039),
-    textMuted = Color(0xFF73594E),
-    trackBarBg = Color(0xFFEDCFBA),
-    divider = Color(0xFFEDDBCD),
-    navSelectedPill = Color(0xFFFFDCC4),
-    sheetSurface = Color(0xFFFFFFFF),
+    secondaryAccent = Color(0xFF008F7A),
+    coralAccent = Color(0xFFE11D48),
+    cyanAccent = Color(0xFF0284C7),
+    amberAccent = Color(0xFFD97706),
+    liveGreen = Color(0xFF0D9488),
+    textPrimary = Color(0xFF142C3C),
+    textSecondary = Color(0xFF3D5263),
+    textMuted = Color(0xFF526777),
+    trackBarBg = Color(0x1E2E2B6B),
+    divider = Color(0x182E2B6B),
+    goalSurface = Color(0xC4FFFFFF),
+    navSurface = Color(0xEBFFFFFF),
+    navInk = Color(0xFF142C3C),
+    tabHighlight = Color(0xFF155A80),
+    tabInk = Color(0xFFFFFFFF),
+    navSelectedPill = Color(0x22155A80),
+    sheetSurface = Color(0xFFE6EFF5),
     scrim = Color(0x6612121F),
 )
 
 // Legacy compatibility constants retained for tests and existing references
-val BentoBackground = Color(0xFF090911)
+val BentoBackground = Color(0xFF101A23)
 val BentoSurface = Color(0xFF151524)
 val BentoSurfaceCard = Color(0xFF1A1A2E)
 val BentoHeroContainer = Color(0xFF221D3A)
-val BentoHeroOnContainer = Color(0xFFF8F9FF)
+val BentoHeroOnContainer = Color(0xFFF4F9FE)
 val BentoHeroAccent = Color(0xFF332D56)
-val BentoPrimary = Color(0xFFA855F7)
+val BentoPrimary = Color(0xFF96DEFF)
 val JournalBackground =
-    Brush.verticalGradient(listOf(DarkWrappedColors.canvasBase, DarkWrappedColors.glassSurface))
+    Brush.verticalGradient(listOf(DarkWrappedColors.canvasBase, DarkWrappedColors.sheetSurface))
 val JournalNavigation = Color(0xFF10101D)
-val JournalNavigationMuted = Color(0xFFB6BBD8)
-val JournalPeach = Color(0xFFF3BB70)
+val JournalNavigationMuted = Color(0xFFBECFDD)
+val JournalPeach = Color(0xFFF5BD82)
 val BentoTileBg = Color(0xFF1E1E34)
-val BentoTileBorder = Color(0x36FFFFFF)
+val BentoTileBorder = Color(0x10FFFFFF)
 val BentoStreakBg = Color(0xFF2B1C14)
-val BentoStreakBorder = Color(0x44FFB703)
-val BentoStreakIconBg = Color(0xFFF3BB70)
-val BentoStreakText = Color(0xFFF3BB70)
+val BentoStreakBorder = Color(0x44F5BD82)
+val BentoStreakIconBg = Color(0xFFF5BD82)
+val BentoStreakText = Color(0xFFF5BD82)
 
-val BentoTextPrimary = Color(0xFFF8F9FF)
-val BentoTextSecondary = Color(0xFFB6BBD8)
-val BentoTextMuted = Color(0xFF8389AD)
+val BentoTextPrimary = Color(0xFFF4F9FE)
+val BentoTextSecondary = Color(0xFFBECFDD)
+val BentoTextMuted = Color(0xFF9FB3C5)
 
 val YtRed = BentoPrimary
 val YtRedLight = WrappedViolet
@@ -137,9 +144,9 @@ val ProposalPlayingText = BentoTextSecondary
 val ProposalArtBg = Color(0xFF252042)
 val ProposalArtIcon = WrappedViolet
 val ProposalDivider = Color(0x1EFFFFFF)
-val ProposalSegment = Color(0xB8161626)
+val ProposalSegment = Color(0x9A203646)
 val ProposalSegmentText = BentoTextSecondary
-val ProposalPanel = Color(0xDB1F1F36)
+val ProposalPanel = Color(0xD51C3242)
 val ProposalLive = WrappedMint
 val ProposalBadge = Color(0xFF252042)
 val ProposalScrim = Color(0x9905050A)

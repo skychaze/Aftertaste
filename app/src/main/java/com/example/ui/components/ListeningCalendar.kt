@@ -14,7 +14,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -146,19 +148,18 @@ internal fun DayJournalSheet(
 ) {
     val colors = WrappedTheme.colors
     val label = remember(date) { journalDate(date) }
-    ModalBottomSheet(
+    LiquidBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = colors.sheetSurface,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(bottom = 18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                Text(label, Modifier.weight(1f), color = colors.textPrimary, style = MaterialTheme.typography.titleLarge)
                 TextButton(onClick = onDismiss) { Text("Close") }
             }
             when {
                 entries == null -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                entries.isEmpty() -> Text("Only the daily total is available for this date.")
+                entries.isEmpty() -> Text("Only the daily total is available for this date.", color = colors.textSecondary)
                 else -> JournalTimeline(entries, onSong)
             }
         }
@@ -212,8 +213,13 @@ internal fun JournalTimeline(entries: List<JournalEntry>, onSong: (UniqueTrackIt
             }
         }
     }
+    val maxListHeight = (LocalConfiguration.current.screenHeightDp * 0.55f).dp
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     key(hour) {
-        LazyColumn(Modifier.fillMaxWidth().testTag("day_timeline")) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = maxListHeight).testTag("day_timeline"),
+            contentPadding = PaddingValues(bottom = navBottom),
+        ) {
             items(visible, key = { it.id }) { entry ->
                 val song = entry.song
                 SlimTrackRow(
