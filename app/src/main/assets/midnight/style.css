@@ -4074,8 +4074,20 @@ main {
 #app .v0 .line:first-child > span {
   text-shadow: 0 2px 6px #0b1523;
 }
-#app .songlist + .stats {
-  margin-top: 19px;
+#app .songlist > .stats {
+  padding: 6px 0 12px;
+  margin: 0 0 5px;
+  border-bottom: 1px solid #94abc52e;
+}
+#app.menuOpen > .scroll,
+#app.menuOpen > .shade > .sheet > .paper {
+  overflow-y: hidden;
+}
+#app > .menuBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 19;
+  touch-action: none;
 }
 #app .sourceInfo {
   margin-top: 32px;
