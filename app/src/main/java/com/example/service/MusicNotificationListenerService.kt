@@ -44,6 +44,16 @@ class MusicNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        releaseListener()
+    }
+
+    override fun onDestroy() {
+        releaseListener()
+        super.onDestroy()
+    }
+
+    private fun releaseListener() {
+        if (instance !== this && sessionManager == null) return
         if (instance == this) {
             instance = null
         }

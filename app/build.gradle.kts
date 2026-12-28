@@ -18,7 +18,7 @@ val releaseVersionCode = versionParts[0] * 1_000_000 + versionParts[1] * 1_000 +
 require(releaseVersionCode > 0) { "Android versionCode must be positive." }
 
 android {
-  sourceSets["main"].assets.srcDir(rootProject.file("design/midnight-scenes/assets"))
+  sourceSets["main"].assets.directories.add(rootProject.file("design/midnight-scenes/assets").path)
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 

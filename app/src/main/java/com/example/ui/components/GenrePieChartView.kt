@@ -1,12 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -39,7 +34,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -55,6 +50,10 @@ import com.example.ui.*
 import com.example.ui.theme.*
 import com.example.util.TimeFormatUtils
 import java.util.Locale
+
+private val GENRE_SCOPE_LABELS = GenreScope.entries.map { it.label }
+
+private val TASTE_SECTION_LABELS = TasteSection.entries.map { it.label }
 
 private enum class TasteSection(val label: String) {
     GENRES("Genres"),
@@ -103,7 +102,7 @@ fun GenrePieChartCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ProposalTitle("Your taste", "") {
-            MidnightMenu(GenreScope.entries.map { it.label }, GenreScope.entries.indexOf(genreData.scope),
+            MidnightMenu(GENRE_SCOPE_LABELS, GenreScope.entries.indexOf(genreData.scope),
                 { onScopeSelected(GenreScope.entries[it]) }, "Listening period") { "taste_period_${GenreScope.entries[it].name}" }
         }
 
@@ -195,7 +194,7 @@ fun GenrePieChartCard(
         }
 
         ProposalSegmentedControl(
-            options = TasteSection.entries.map { it.label },
+            options = TASTE_SECTION_LABELS,
             selectedIndex = section.ordinal,
             onSelect = { section = TasteSection.entries[it] },
         )
@@ -334,7 +333,7 @@ fun GenrePieChartCard(
                                             color = colors.textPrimary,
                                         )
                                     }
-                                    ProposalProgressBar(progress, height = 7.dp, color = genre.color)
+                                    ProposalProgressBar({ progress }, height = 7.dp, color = genre.color)
                                 }
                             }
                         }
@@ -465,10 +464,8 @@ fun GenrePieChartCard(
     }
 
     if (selected != null && !showAllGenres && section == TasteSection.GENRES) {
-        ModalBottomSheet(
+        LiquidBottomSheet(
             onDismissRequest = { onGenreSelected(null) },
-            modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).liquidSurface(),
-            containerColor = Color.Transparent,
             sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
             UniqueTracksListCard(
@@ -480,20 +477,21 @@ fun GenrePieChartCard(
                 existingGenres = existingGenres,
                 likedTracks = likedTracks,
                 onTrackLiked = onTrackLiked,
+                inSheet = true,
                 modifier = Modifier.testTag("genre_unique_tracks_card"),
             )
         }
     }
 
     if (showAllGenres) {
-        ModalBottomSheet(
+        LiquidBottomSheet(
             onDismissRequest = { showAllGenres = false },
-            modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).liquidSurface(),
-            containerColor = Color.Transparent,
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(
-                Modifier.fillMaxWidth().heightIn(max = 520.dp),
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+                Modifier.fillMaxWidth().weight(1f, fill = false),
+                contentPadding = PaddingValues(start = 24.dp, top = 16.dp, end = 24.dp, bottom = 16.dp + navBottom),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 item {
@@ -543,7 +541,7 @@ fun GenrePieChartCard(
                             color = colors.textSecondary,
                         )
                         ProposalProgressBar(
-                            genre.percentage / 100f,
+                            { genre.percentage / 100f },
                             height = 6.dp,
                             color = genre.color,
                         )
@@ -623,19 +621,19 @@ private fun TasteRecord(
 ) {
     val colors = WrappedTheme.colors
     val spinAngle = if (animate) {
-        val infinite = rememberInfiniteTransition(label = "vinyl_spin")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
-            label = "vinyl_rotation",
-        )
+        val angle = remember { androidx.compose.animation.core.Animatable(-36f) }
+        LaunchedEffect(angle) { angle.animateTo(0f, tween(750, easing = FastOutSlowInEasing)) }
+        angle.asState()
     } else null
 
-    Canvas(modifier) {
-        val stroke = size.width * 0.16f
-        val inset = stroke / 2
-        rotate(spinAngle?.value ?: 0f) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                rotationZ = spinAngle?.value ?: 0f
+            }
+        ) {
+            val stroke = size.width * 0.16f
+            val inset = stroke / 2
             var angle = -90f
             genres.forEach { genre ->
                 val sweep = genre.percentage * 3.6f
@@ -656,8 +654,10 @@ private fun TasteRecord(
                 angle += sweep
             }
         }
-        drawCircle(colors.canvasBase, size.width * 0.25f)
-        drawCircle(colors.primary, size.width * 0.21f)
-        drawCircle(colors.onPrimary, size.width * 0.06f)
+        Canvas(Modifier.fillMaxSize()) {
+            drawCircle(colors.canvasBase, size.width * 0.25f)
+            drawCircle(colors.primary, size.width * 0.21f)
+            drawCircle(colors.onPrimary, size.width * 0.06f)
+        }
     }
 }

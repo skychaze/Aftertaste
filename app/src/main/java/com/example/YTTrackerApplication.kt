@@ -1,12 +1,16 @@
 package com.example
 
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import com.example.data.AppDatabase
 import com.example.data.MusicTrackerRepository
 import com.example.tracker.MusicTrackerEngine
 import com.example.update.AppUpdateManager
 
-class YTTrackerApplication : Application() {
+class YTTrackerApplication : Application(), ImageLoaderFactory {
 
     lateinit var database: AppDatabase
         private set
@@ -29,6 +33,23 @@ class YTTrackerApplication : Application() {
         updateManager = AppUpdateManager(this)
         updateManager.onAppStart()
     }
+
+    override fun newImageLoader(): ImageLoader =
+        ImageLoader.Builder(this)
+            .allowRgb565(true)
+            .memoryCache {
+                MemoryCache.Builder(this)
+                    .maxSizePercent(0.20)
+                    .build()
+            }
+            .diskCache {
+                DiskCache.Builder()
+                    .directory(cacheDir.resolve("coil_cache"))
+                    .maxSizeBytes(32L * 1024L * 1024L)
+                    .build()
+            }
+            .respectCacheHeaders(false)
+            .build()
 
     companion object {
         lateinit var instance: YTTrackerApplication

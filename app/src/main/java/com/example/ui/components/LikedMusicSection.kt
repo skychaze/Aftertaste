@@ -63,10 +63,11 @@ fun LikedMusicSection(tracks: List<LikedTrackEntity>, onUnlike: (LikedTrackEntit
                     .frostedGlass(shape = RoundedCornerShape(22.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp)
             ) {
-                tracks.take(5).forEachIndexed { index, track ->
+                val preview = tracks.take(5)
+                preview.forEachIndexed { index, track ->
                     key(track.trackKey) {
                         LikedRow(track, onUnlike)
-                        if (index < tracks.lastIndex) ProposalDividerLine()
+                        if (index < preview.lastIndex) ProposalDividerLine()
                     }
                 }
             }
@@ -76,10 +77,16 @@ fun LikedMusicSection(tracks: List<LikedTrackEntity>, onUnlike: (LikedTrackEntit
         }
     }
     if (showAll) {
-        ModalBottomSheet(onDismissRequest = { showAll = false }, modifier = Modifier.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).liquidSurface(),
-        containerColor = Color.Transparent) {
-            LazyColumn(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                item { Text("Liked music", style = MaterialTheme.typography.titleLarge) }
+        LiquidBottomSheet(
+            onDismissRequest = { showAll = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            LazyColumn(
+                Modifier.fillMaxWidth().weight(1f, fill = false),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + navBottom),
+            ) {
+                item { Text("Liked music", color = colors.textPrimary, style = MaterialTheme.typography.titleLarge) }
                 items(tracks, key = { it.trackKey }) { LikedRow(it, onUnlike) }
             }
         }

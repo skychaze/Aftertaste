@@ -1,9 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import com.example.tracker.GenreClassifier
 import com.example.ui.theme.WrappedTheme
@@ -35,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -83,10 +88,11 @@ fun NowPlayingCard(
     isLiked: Boolean = false,
     onLikeChanged: (Boolean) -> Unit = {},
     onSeek: (Long) -> Unit = {},
+    onOpenTrack: (() -> Unit)? = null,
 ) {
     val colors = WrappedTheme.colors
     val hasTrack = !state.isPlaceholderTrack()
-    val genreAccent = LocalScene.current?.scene?.let { Color(it.accent) }?.takeIf { colors.isDark } ?: remember(state.currentGenre, hasTrack) {
+    val genreAccent = sceneAccent() ?: remember(state.currentGenre, hasTrack, colors.primary) {
         if (hasTrack && !state.currentGenre.equals("Other", ignoreCase = true)) {
             GenreClassifier.getColorForGenre(state.currentGenre)
         } else colors.primary
@@ -152,10 +158,13 @@ fun NowPlayingCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val details = if (hasTrack && onOpenTrack != null) {
+                Modifier.clickable(role = Role.Button, onClickLabel = "Song details", onClick = onOpenTrack)
+            } else Modifier
             if (hasTrack && LocalScene.current?.photo == true) {
-                TrackArtwork(state.trackTitle, state.artist, state.artworkUrl, Modifier.size(62.dp, 44.dp))
+                TrackArtwork(state.trackTitle, state.artist, state.artworkUrl, Modifier.size(76.dp, 44.dp).then(details))
             }
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).then(details)) {
                 Text(
                     if (hasTrack) state.trackTitle else "Ready when you are",
                     color = colors.textPrimary,
@@ -193,6 +202,23 @@ fun NowPlayingCard(
                     key(state.trackTitle, cleanArtistKey, state.sourcePackage) {
                         val rail = androidx.compose.ui.graphics.rememberGraphicsLayer()
                         val source = remember(rail) { Backdrop(rail) }
+                        val isSeeking by remember { derivedStateOf { seekFraction != null } }
+                        val thumbScale by animateFloatAsState(
+                            targetValue = if (isSeeking) 1.24f else 1f,
+                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            label = "seekThumbScale",
+                        )
+                        val thumbShape = RoundedCornerShape(50)
+                        val thumbSheen = remember(genreAccent) {
+                            androidx.compose.ui.graphics.Brush.linearGradient(
+                                listOf(
+                                    Color.White.copy(.72f),
+                                    genreAccent.copy(.25f),
+                                    Color.White.copy(.13f),
+                                    genreAccent.copy(.82f),
+                                )
+                            )
+                        }
                         Slider(
                             value = progress,
                             onValueChange = {
@@ -213,11 +239,16 @@ fun NowPlayingCard(
                             colors = seekColors,
                             interactionSource = seekInteractionSource,
                             thumb = {
-                                Box(Modifier.size(32.dp, 23.dp).clip(RoundedCornerShape(50))
-                                    .liquidSurface(source, lens = true, pressed = seekFraction != null)
-                                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
-                                        Color.White.copy(.72f), genreAccent.copy(.25f),
-                                        Color.White.copy(.13f), genreAccent.copy(.82f)))))
+                                Box(
+                                    Modifier
+                                        .size(32.dp, 23.dp)
+                                        .graphicsLayer {
+                                            scaleX = thumbScale
+                                            scaleY = thumbScale
+                                        }
+                                        .liquidSurface(source, lens = true, pressed = isSeeking, shape = thumbShape)
+                                        .background(thumbSheen)
+                                )
                             },
                             track = {
                                 SliderDefaults.Track(

@@ -34,6 +34,9 @@ object ArtworkResolver {
             size > MAX_MEMORY_CACHE_ENTRIES
     }
 
+    // Cache only network misses. Newly supplied artwork and disk hits always win.
+    private val retryAfter = android.util.LruCache<String, Long>(256)
+
     private class KeyMutex {
         val mutex = Mutex()
         var waiters = 0
@@ -61,9 +64,29 @@ object ArtworkResolver {
         return md5("$cleanA|$cleanT")
     }
 
+    private val hexChars = charArrayOf(
+        '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'
+    )
+
     private fun md5(input: String): String {
         val bytes = MessageDigest.getInstance("MD5").digest(input.toByteArray())
-        return bytes.joinToString("") { "%02x".format(it) }
+        val out = CharArray(bytes.size * 2)
+        for (i in bytes.indices) {
+            val v = bytes[i].toInt() and 0xFF
+            out[i * 2] = hexChars[v ushr 4]
+            out[i * 2 + 1] = hexChars[v and 0x0F]
+        }
+        return String(out)
+    }
+
+    /** Fast, zero-disk-I/O memory cache lookup safe to call on the main thread. */
+    fun peekMemoryCache(artist: String?, title: String?): String? {
+        if (isPlaceholderMetadata(artist, title)) return null
+        return readMemoryCache(getCacheKey(artist, title))
+    }
+
+    fun evictMemoryCache(artist: String?, title: String?, expectedPath: String) {
+        removeMemoryCache(getCacheKey(artist, title), expectedPath)
     }
 
     private fun readMemoryCache(key: String): String? =
@@ -84,6 +107,7 @@ object ArtworkResolver {
     fun clearMemoryCache() {
         synchronized(memoryCacheLock) {
             memoryCache.clear()
+            retryAfter.evictAll()
         }
     }
 
@@ -239,6 +263,9 @@ object ArtworkResolver {
                     }
                 }
 
+                val now = android.os.SystemClock.elapsedRealtime()
+                if ((retryAfter.get(key) ?: 0L) > now) return@withResolveLock null
+                var retryDelay = 60_000L
                 try {
                     val cleanArtist = GenreTags.cleanArtist(artist)
                     val cleanTitle = title.orEmpty().trim()
@@ -256,7 +283,9 @@ object ArtworkResolver {
                             if (!body.isNullOrBlank()) {
                                 val artwork = parseItunesArtworkUrl(JSONObject(body), cleanArtist, cleanTitle)
                                 if (!artwork.isNullOrBlank()) {
-                                    return@withResolveLock persistUri(context, artist, title, artwork)
+                                    persistUri(context, artist, title, artwork)?.let { return@withResolveLock it }
+                                } else {
+                                    retryDelay = 15 * 60_000L
                                 }
                             }
                         }
@@ -264,6 +293,7 @@ object ArtworkResolver {
                 } catch (e: Exception) {
                     Log.d(TAG, "Online artwork lookup failed: ${e.message}")
                 }
+                retryAfter.put(key, now + retryDelay)
                 null
             }
         }

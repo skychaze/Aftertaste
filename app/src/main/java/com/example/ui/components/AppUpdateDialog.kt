@@ -84,9 +84,10 @@ fun AppUpdateDialog(manager: AppUpdateManager, onDismiss: () -> Unit) {
     val colors = WrappedTheme.colors
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).liquidSurface(),
+            modifier = Modifier.fillMaxWidth().liquidModalSurface(RoundedCornerShape(28.dp)),
             shape = RoundedCornerShape(28.dp),
             color = Color.Transparent,
+            contentColor = colors.textPrimary,
             tonalElevation = 0.dp,
         ) {
             AppUpdateDialogContent(
@@ -135,7 +136,7 @@ fun AppUpdateDialogContent(
         Text(
             if (available) "Update AfterTaste" else "App updates",
             color = colors.textPrimary,
-            fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
+            fontFamily = com.example.ui.theme.JournalTypeface,
             fontSize = 23.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = (-0.5).sp,

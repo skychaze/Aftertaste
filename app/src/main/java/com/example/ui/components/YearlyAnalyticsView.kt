@@ -70,8 +70,9 @@ fun YearlyAnalyticsView(
                     Text("${state.selectedYear}", color = colors.textPrimary, fontWeight = FontWeight.Bold)
                     Icon(Icons.Default.ExpandMore, "Choose year", tint = colors.textPrimary, modifier = Modifier.size(18.dp))
                 }
+                val yearMenuShape = RoundedCornerShape(20.dp)
                 DropdownMenu(
-                    modifier = Modifier.clip(RoundedCornerShape(20.dp)).liquidSurface(),
+                    modifier = Modifier.liquidModalSurface(shape = yearMenuShape),
                     containerColor = Color.Transparent,
                     expanded = yearPickerOpen,
                     onDismissRequest = { yearPickerOpen = false },
@@ -314,7 +315,8 @@ private fun MonthDetail(
                 Text("${selected.monthName} $year", color = colors.primary, fontWeight = FontWeight.ExtraBold)
                 Icon(Icons.Default.ExpandMore, "Choose month", tint = colors.primary, modifier = Modifier.size(18.dp))
             }
-            DropdownMenu(pickerOpen, { pickerOpen = false }, modifier = Modifier.clip(RoundedCornerShape(20.dp)).liquidSurface(), containerColor = Color.Transparent) {
+            val monthMenuShape = RoundedCornerShape(20.dp)
+            DropdownMenu(pickerOpen, { pickerOpen = false }, modifier = Modifier.liquidModalSurface(shape = monthMenuShape), containerColor = Color.Transparent) {
                 months.forEach { month ->
                     DropdownMenuItem(
                         text = { Text(month.monthName) },

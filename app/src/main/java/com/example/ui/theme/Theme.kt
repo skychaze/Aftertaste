@@ -1,5 +1,6 @@
 package com.example.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -8,6 +9,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.example.ui.components.LocalAnimationsEnabled
+import com.example.ui.components.computeAnimationsEnabled
 
 val LocalWrappedColors = staticCompositionLocalOf { DarkWrappedColors }
 
@@ -75,11 +78,19 @@ fun MyApplicationTheme(
 ) {
     val wrappedColors = if (darkTheme) DarkWrappedColors else LightWrappedColors
     val materialScheme = if (darkTheme) WrappedDarkColorScheme else WrappedLightColorScheme
-    CompositionLocalProvider(LocalWrappedColors provides wrappedColors) {
+    val animationsEnabled = computeAnimationsEnabled()
+    CompositionLocalProvider(
+        LocalWrappedColors provides wrappedColors,
+        LocalAnimationsEnabled provides animationsEnabled,
+    ) {
         MaterialTheme(
             colorScheme = materialScheme,
             typography = Typography,
-            content = content,
-        )
+        ) {
+            CompositionLocalProvider(
+                LocalContentColor provides wrappedColors.textPrimary,
+                content = content,
+            )
+        }
     }
 }

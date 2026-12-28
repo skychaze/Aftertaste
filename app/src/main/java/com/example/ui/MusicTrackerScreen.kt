@@ -33,7 +33,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +77,7 @@ import com.example.ui.components.YearlyAnalyticsView
 import com.example.ui.components.capture
 import com.example.ui.components.historyTrackItems
 import com.example.ui.components.isPlaceholderTrack
-import com.example.ui.components.liquidSurface
+import com.example.ui.components.liquidModalSurface
 import com.example.ui.components.rememberScenes
 import com.example.ui.components.todayFeedItems
 import com.example.ui.theme.WrappedTheme
@@ -87,7 +91,17 @@ fun MusicTrackerScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val state by viewModel.analyticsState.collectAsStateWithLifecycle()
+    val analytics = viewModel.analyticsState.collectAsStateWithLifecycle()
+    val state by remember(analytics) {
+        derivedStateOf(structuralEqualityPolicy()) {
+            val current = analytics.value
+            // Only Today renders the live clocks. Keep metadata and playback actions live on every tab.
+            if (current.selectedTab == TrackerTab.DAILY) current
+            else current.copy(trackerState = current.trackerState.copy(
+                currentSessionSeconds = 0L, trackPositionMs = 0L, todayTotalSeconds = 0L,
+            ))
+        }
+    }
     val updateState by updateManager.state.collectAsStateWithLifecycle()
     var journalDate by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedTrack by remember { mutableStateOf<UniqueTrackItem?>(null) }
@@ -112,7 +126,9 @@ fun MusicTrackerScreen(
     val mini = state.selectedTab != TrackerTab.DAILY &&
         state.trackerState.playbackControls.canPlayPause && !state.trackerState.isPlaceholderTrack()
     val activeScroll = scrollStates[state.selectedTab.ordinal]
-    val backdrop = remember(capture, activeScroll) { Backdrop(capture, activeScroll) }
+    val backdrop = remember(capture) { Backdrop(capture, activeScroll) }
+    SideEffect { backdrop.scroll = activeScroll }
+    LaunchedEffect(state.selectedTab, state.isDarkTheme, mini) { backdrop.invalidate() }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -124,7 +140,12 @@ fun MusicTrackerScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         ) {
             Box(Modifier.fillMaxSize().capture(backdrop)) {
-                MidnightBanner(state.selectedTab, activeScroll, top)
+                MidnightBanner(
+                    tab = state.selectedTab,
+                    scroll = activeScroll,
+                    inset = top,
+                    hasPermissionBanner = !state.trackerState.isNotificationAccessGranted,
+                )
                 key(state.selectedTab) {
                     LazyColumn(
                         state = activeScroll,
@@ -158,7 +179,12 @@ fun MusicTrackerScreen(
                                     )
                                 }
                             }
-                            historyTrackItems(state, { selectedTrack = it }, viewModel::loadMoreHistory) { track, liked ->
+                            historyTrackItems(
+                                state = state,
+                                onTrackSelected = { selectedTrack = it },
+                                onLoadMore = viewModel::loadMoreHistory,
+                                likedKeysOverride = likedKeys,
+                            ) { track, liked ->
                                 viewModel.setTrackLiked(track.title, track.artist, track.artworkUrl, liked)
                             }
                         } else {
@@ -313,8 +339,10 @@ fun MusicTrackerScreen(
         if (showInfoDialog) {
             AlertDialog(
                 onDismissRequest = { showInfoDialog = false },
-                modifier = Modifier.clip(RoundedCornerShape(28.dp)).liquidSurface(),
+                modifier = Modifier.liquidModalSurface(RoundedCornerShape(28.dp)),
                 containerColor = Color.Transparent,
+                titleContentColor = colors.textPrimary,
+                textContentColor = colors.textSecondary,
                 title = {
                     Text("How tracking works", color = colors.textPrimary, fontWeight = FontWeight.Bold)
                 },

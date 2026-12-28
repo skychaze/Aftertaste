@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
@@ -71,6 +72,7 @@ enum class HistorySort(val label: String) {
     TIME("Listening time"),
 }
 
+@Immutable
 data class UniqueTrackItem(
     val title: String,
     val artist: String,
@@ -82,6 +84,7 @@ data class UniqueTrackItem(
     val lastPlayedTimestamp: Long,
 )
 
+@Immutable
 data class TodayTrackFeedItem(
     val id: Long,
     val title: String,
@@ -96,6 +99,7 @@ data class TodayTrackFeedItem(
     val pastDurationSeconds: Long = 0L,
 )
 
+@Immutable
 data class DayChartItem(
     val dateStr: String,
     val dayLabel: String,
@@ -106,6 +110,7 @@ data class DayChartItem(
     val uniqueTracks: List<UniqueTrackItem> = emptyList(),
 )
 
+@Immutable
 data class MonthChartItem(
     val monthNumber: Int,
     val monthName: String,
@@ -115,6 +120,7 @@ data class MonthChartItem(
     val isCurrentMonth: Boolean,
 )
 
+@Immutable
 data class Milestone(
     val title: String,
     val requiredHours: Int,
@@ -123,6 +129,7 @@ data class Milestone(
     val progressFraction: Float,
 )
 
+@Immutable
 data class GenreSliceData(
     val genreName: String,
     val totalSeconds: Long,
@@ -134,6 +141,7 @@ data class GenreSliceData(
     val uniqueTracks: List<UniqueTrackItem> = emptyList(),
 )
 
+@Immutable
 data class GenreAnalyticsData(
     val scope: GenreScope = GenreScope.MONTH,
     val genres: List<GenreSliceData> = emptyList(),
@@ -143,6 +151,7 @@ data class GenreAnalyticsData(
     val totalTracksTracked: Int = 0,
 )
 
+@Immutable
 data class AnalyticsUiState(
     val selectedTab: TrackerTab = TrackerTab.DAILY,
     val selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
@@ -185,6 +194,7 @@ data class AnalyticsUiState(
     val todayDate: String = "",
 )
 
+@Immutable
 data class DateBounds(val startDate: String, val endDate: String) {
     operator fun contains(date: String): Boolean = date >= startDate && date <= endDate
 }
@@ -277,33 +287,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (_currentDate.value != today) {
                     _currentDate.value = today
                 }
-                val liveSeconds = engine.getCurrentSessionSecondsForDate(today)
-                val activeKey =
-                    if (trackerState.isActivelyPlaying) {
-                        normalizedTrackKey(trackerState.trackTitle, trackerState.artist)
-                    } else null
-                _analyticsState.value =
-                    _analyticsState.value.let { state ->
-                        state.copy(
-                            trackerState = trackerState,
-                            todayTrackFeed =
-                                if (state.selectedTab == TrackerTab.DAILY) {
-                                    state.todayTrackFeed.map { item ->
-                                        if (
-                                            item.isActivelyPlaying &&
-                                                activeKey != null &&
-                                                normalizedTrackKey(item.title, item.artist) ==
-                                                    activeKey
-                                        ) {
-                                            item.copy(
-                                                durationSeconds =
-                                                    item.pastDurationSeconds + liveSeconds
-                                            )
-                                        } else item
-                                    }
-                                } else state.todayTrackFeed,
-                        )
-                    }
+                _analyticsState.value = _analyticsState.value.let { state ->
+                    val feed = state.todayTrackFeed
+                    val active = feed.firstOrNull()
+                    // buildTodayFeed sorts the playing item first. Other tabs need only the mini-player.
+                    val updated = if (state.selectedTab == TrackerTab.DAILY && trackerState.isActivelyPlaying &&
+                        active?.isActivelyPlaying == true &&
+                        normalizedTrackKey(active.title, active.artist) ==
+                            normalizedTrackKey(trackerState.trackTitle, trackerState.artist)
+                    ) {
+                        val seconds = active.pastDurationSeconds + engine.getCurrentSessionSecondsForDate(today)
+                        if (seconds == active.durationSeconds) feed
+                        else feed.toMutableList().apply { this[0] = active.copy(durationSeconds = seconds) }
+                    } else feed
+                    state.copy(trackerState = trackerState, todayTrackFeed = updated)
+                }
             }
         }
     }
@@ -616,7 +614,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             analytics,
                             boundarySessions,
                             selectedTracks,
-                            scopedTracks(bounds, sort = "PLAYS", limit = 5),
+                            scopedTracks(bounds, sort = "PLAYS", limit = 100),
                             scopedArtists(bounds),
                         ) { rows, sessions, selection, tracks, artists ->
                             TasteSurface(rows, sessions, selection, tracks, artists, emptyList(), emptyList())

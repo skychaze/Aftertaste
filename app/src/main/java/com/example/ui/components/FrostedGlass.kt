@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +34,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.WrappedTheme
 
+internal val LocalAnimationsEnabled = compositionLocalOf<Boolean?> { null }
+
 @Composable
-fun rememberAnimationsEnabled(): Boolean {
+internal fun computeAnimationsEnabled(): Boolean {
     if (LocalInspectionMode.current) return false
     if (Build.FINGERPRINT.equals("robolectric", ignoreCase = true)) return false
     val context = LocalContext.current
@@ -48,6 +51,10 @@ fun rememberAnimationsEnabled(): Boolean {
         }.getOrDefault(true)
     }
 }
+
+@Composable
+fun rememberAnimationsEnabled(): Boolean =
+    LocalAnimationsEnabled.current ?: computeAnimationsEnabled()
 
 val FeatureShape = RoundedCornerShape(28.dp, 28.dp, 28.dp, 10.dp)
 
@@ -74,12 +81,15 @@ fun Modifier.frostedGlass(
 ): Modifier {
     val colors = WrappedTheme.colors
     val baseFill = if (elevated) colors.glassSurfaceElevated else colors.glassSurface
-    val topSheen = tint?.copy(alpha = if (colors.isDark) 0.24f else 0.16f) ?: colors.glassHighlightTop
-    val bottomFill = tint?.copy(alpha = if (colors.isDark) 0.10f else 0.05f) ?: baseFill
+    val gradient = remember(colors.isDark, baseFill, colors.glassHighlightTop, tint) {
+        val topSheen = tint?.copy(alpha = if (colors.isDark) 0.24f else 0.16f) ?: colors.glassHighlightTop
+        val bottomFill = tint?.copy(alpha = if (colors.isDark) 0.10f else 0.05f) ?: baseFill
+        Brush.verticalGradient(listOf(topSheen, bottomFill))
+    }
     return this
         .clip(shape)
         .background(baseFill)
-        .background(Brush.verticalGradient(listOf(topSheen, bottomFill)))
+        .background(gradient)
 }
 
 @Composable

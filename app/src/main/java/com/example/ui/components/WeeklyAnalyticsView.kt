@@ -39,6 +39,9 @@ import com.example.util.TimeFormatUtils
 import java.text.SimpleDateFormat
 import java.util.Locale
 
+private val HISTORY_RANGE_LABELS = HistoryRange.entries.map { it.label }
+private val HISTORY_SORT_LABELS = HistorySort.entries.map { it.label }
+
 @Composable
 fun WeeklyAnalyticsView(
     state: AnalyticsUiState,
@@ -85,7 +88,7 @@ fun HistoryHeader(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         ProposalTitle("History", "") {
-            MidnightMenu(HistoryRange.entries.map { it.label }, HistoryRange.entries.indexOf(state.historyRange),
+            MidnightMenu(HISTORY_RANGE_LABELS, HistoryRange.entries.indexOf(state.historyRange),
                 { onRangeSelected(HistoryRange.entries[it]) }, "History range") {
                 "history_range_${HistoryRange.entries[it].days}_days"
             }
@@ -198,6 +201,9 @@ fun HistoryHeader(
                 ) {
                     items(days, key = { it.dateStr }) { day ->
                         val selected = day.dateStr == state.selectedHistoryDate
+                        val dayDescription = remember(day.dateStr, day.seconds) {
+                            "${prettyDayTitle(day.dateStr)}, ${TimeFormatUtils.formatCompactDuration(day.seconds)}"
+                        }
                         Column(
                             Modifier.width(88.dp)
                                 .frostedGlass(
@@ -211,8 +217,7 @@ fun HistoryHeader(
                                 .padding(12.dp)
                                 .testTag("history_day_${day.dateStr}")
                                 .semantics(mergeDescendants = true) {
-                                    contentDescription =
-                                        "${prettyDayTitle(day.dateStr)}, ${TimeFormatUtils.formatCompactDuration(day.seconds)}"
+                                    contentDescription = dayDescription
                                 },
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -224,7 +229,7 @@ fun HistoryHeader(
                                 fontWeight = FontWeight.ExtraBold,
                             )
                             ProposalProgressBar(
-                                day.seconds.toFloat() / max,
+                                { day.seconds.toFloat() / max },
                                 height = 5.dp,
                                 color = if (selected) colors.coralAccent else colors.cyanAccent,
                             )
@@ -267,7 +272,7 @@ fun HistoryHeader(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (state.historyQuery.isBlank()) "Your listening" else "Search results",
                 Modifier.weight(1f), color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-            MidnightMenu(HistorySort.entries.map { it.label }, HistorySort.entries.indexOf(state.historySort),
+            MidnightMenu(HISTORY_SORT_LABELS, HistorySort.entries.indexOf(state.historySort),
                 { onSortSelected(HistorySort.entries[it]) }, "Sort songs")
         }
     }
@@ -277,6 +282,7 @@ fun LazyListScope.historyTrackItems(
     state: AnalyticsUiState,
     onTrackSelected: (UniqueTrackItem) -> Unit,
     onLoadMore: () -> Unit,
+    likedKeysOverride: Set<String>? = null,
     onTrackLiked: ((UniqueTrackItem, Boolean) -> Unit)? = null,
 ) {
     if (state.historyTracks.isEmpty()) {
@@ -290,11 +296,15 @@ fun LazyListScope.historyTrackItems(
             )
         }
     } else {
-        val likedKeys = state.likedTracks.mapTo(hashSetOf()) { it.trackKey }
+        val likedKeys = likedKeysOverride ?: state.likedTracks.mapTo(hashSetOf()) { it.trackKey }
         val tracks = state.historyTracks
         items(
             count = (tracks.size + 1) / 2,
-            key = { row -> "history:$row:${tracks[row * 2].lastPlayedTimestamp}" },
+            key = { row ->
+                val a = tracks[row * 2]
+                val b = tracks.getOrNull(row * 2 + 1)
+                "history:$row:${a.title}|${a.artist}|${b?.title.orEmpty()}"
+            },
             contentType = { "history-pair" },
         ) { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -330,44 +340,94 @@ private fun prettyDayTitle(date: String): String {
 }
 
 @Composable
-private fun HistoryTile(track: UniqueTrackItem, sort: HistorySort, modifier: Modifier, liked: Boolean,
-    like: ((UniqueTrackItem, Boolean) -> Unit)?, onClick: () -> Unit) {
+private fun HistoryTile(
+    track: UniqueTrackItem,
+    sort: HistorySort,
+    modifier: Modifier,
+    liked: Boolean,
+    like: ((UniqueTrackItem, Boolean) -> Unit)?,
+    onClick: () -> Unit,
+) {
     val colors = WrappedTheme.colors
     val context = androidx.compose.ui.platform.LocalContext.current
     val scenes = LocalScene.current?.catalog.orEmpty()
-    var failed by remember { mutableStateOf(false) }
-    val image by produceState<String?>(null, track.title, track.artist, track.artworkUrl, failed, scenes) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val cover = if (failed) null else com.example.tracker.ArtworkResolver.resolveArtwork(
-                context, track.artist, track.title, track.artworkUrl)
-            cover ?: matchScene(scenes, track.title, track.artist, track.album.orEmpty(), track.genre)?.url
+    var failed by remember(track.title, track.artist, track.artworkUrl) { mutableStateOf(false) }
+    val memoryCover = remember(track.title, track.artist) {
+        com.example.tracker.ArtworkResolver.peekMemoryCache(track.artist, track.title)
+    }
+    val coverState by key(track.title, track.artist, track.artworkUrl) {
+        produceState(memoryCover to (memoryCover != null)) {
+            if (memoryCover == null) {
+                val resolved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.example.tracker.ArtworkResolver.resolveArtwork(
+                        context,
+                        track.artist,
+                        track.title,
+                        track.artworkUrl,
+                    )
+                }
+                value = resolved to true
+            }
         }
     }
+    val (resolvedCover, resolvedDone) = coverState
+    // Only run 36-scene matching if artwork resolution finished empty or failed.
+    val needsFallback = failed || (resolvedDone && resolvedCover == null)
+    val fallbackUrl = remember(needsFallback, scenes, track.title, track.artist, track.album, track.genre) {
+        if (needsFallback) {
+            matchScene(scenes, track.title, track.artist, track.album.orEmpty(), track.genre)?.url
+        } else null
+    }
+    val image = if (needsFallback) fallbackUrl else resolvedCover
     val base = colors.sheetSurface
-    Column(modifier.clip(RoundedCornerShape(16.dp)).background(base)
-        .clickable(role = Role.Button, onClick = onClick)) {
+    val gradient = remember(base) {
+        Brush.verticalGradient(.6f to base.copy(0f), 1f to base)
+    }
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(base)
+            .clickable(role = Role.Button, onClick = onClick)
+    ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9)) {
             coil.compose.AsyncImage(
                 model = image,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                onError = { failed = true },
+                onError = {
+                    val badPath = resolvedCover
+                    if (!failed && badPath != null) {
+                        com.example.tracker.ArtworkResolver.evictMemoryCache(track.artist, track.title, badPath)
+                        failed = true
+                    }
+                },
             )
-            Spacer(Modifier.matchParentSize().background(Brush.verticalGradient(
-                .6f to base.copy(0f), 1f to base)))
+            Spacer(Modifier.matchParentSize().background(gradient))
             if (sort != HistorySort.RECENT) Text(
                 if (sort == HistorySort.PLAYS) playLabel(track.playCount) else listeningDuration(track.totalSeconds),
                 Modifier.align(Alignment.TopEnd).padding(6.dp).frostedGlass().padding(6.dp, 3.dp),
-                color = colors.textPrimary, fontSize = 11.sp,
+                color = colors.textPrimary,
+                fontSize = 11.sp,
             )
         }
         Row(Modifier.padding(start = 10.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(track.title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold,
-                color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(track.artist, fontSize = 12.sp, color = colors.textSecondary,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    track.artist,
+                    fontSize = 12.sp,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (like != null) TrackLikeButton(track.title, liked) { like(track, it) }
         }

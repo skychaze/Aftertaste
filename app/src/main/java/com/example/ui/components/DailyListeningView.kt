@@ -88,6 +88,16 @@ fun DailyListeningView(
             onOpenYtMusic = onOpenYtMusic,
             onPlaybackCommand = onPlaybackCommand,
             onSeek = onSeek,
+            onOpenTrack = {
+                val current = todayTracks.firstOrNull {
+                    it.title == tracker.trackTitle && it.artist == tracker.artist
+                }
+                selectedTrack = com.example.ui.UniqueTrackItem(
+                    tracker.trackTitle, tracker.artist, tracker.album, tracker.currentGenre,
+                    tracker.artworkUrl, current?.durationSeconds ?: tracker.currentSessionSeconds,
+                    current?.playCount ?: 1, current?.timestamp ?: System.currentTimeMillis(),
+                )
+            },
             isLiked =
                 GenreTags.trackKey(tracker.artist, tracker.trackTitle)?.let { it in likedKeys } ==
                     true,
@@ -159,7 +169,7 @@ fun DailyListeningView(
             }
 
             ProposalProgressBar(
-                progress = animatedProgress,
+                progress = { animatedProgress },
                 height = 8.dp,
                 trackColor = colors.textMuted.copy(alpha = 0.62f),
                 color = if (goalProgress >= 1f) colors.liveGreen else colors.primary,
