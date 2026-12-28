@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.4](https://github.com/skychaze/Aftertaste/compare/v1.3.3...v1.3.4) (2026-12-28)
+
+
+### Bug Fixes
+
+* keep glass menus anchored and show daily progress above tracks ([#61](https://github.com/skychaze/Aftertaste/issues/61)) ([373b439](https://github.com/skychaze/Aftertaste/commit/373b439bac63d60fb697e5442d9b06b5a7601ebf))
+
 ## [1.3.3](https://github.com/skychaze/Aftertaste/compare/v1.3.2...v1.3.3) (2026-12-28)
 
 
