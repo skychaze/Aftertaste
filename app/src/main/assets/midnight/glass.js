@@ -377,9 +377,18 @@ function refract(host) {
   rim.append(sharp);
   prism.append(rim);
   host.append(prism);
+  // Keep the sampled background in screen coordinates while dragging a sheet.
+  return (dy) => {
+    const transform = "translate(" + (16 + p.left - q.left) + "px," +
+      (16 + p.top - q.top - src.scrollTop - dy) + "px)";
+    copy.style.transform = transform;
+    sharp.lastElementChild.style.transform = transform;
+  };
 }
 function dismiss() {
-  document.querySelector(".menu")?.remove();
+  s.el.querySelector(":scope > .menu")?.remove();
+  s.el.querySelector(":scope > .menuBackdrop")?.remove();
+  s.el.classList.remove("menuOpen");
   if (menuOwner) menuOwner.ariaExpanded = "false";
   menuOwner = null;
 }
@@ -412,7 +421,12 @@ function popup(b) {
       )
       .join("") +
     "</div>";
-  s.el.append(m);
+  // Stop any ongoing fling before sampling the glass. Only the menu can scroll.
+  const backdrop = document.createElement("div");
+  backdrop.className = "menuBackdrop";
+  backdrop.setAttribute("aria-hidden", "true");
+  s.el.classList.add("menuOpen");
+  s.el.append(backdrop, m);
   let r = b.getBoundingClientRect(),
     p = s.el.getBoundingClientRect();
   m.style.right =
@@ -426,7 +440,7 @@ function popup(b) {
         : r.top - p.top - m.offsetHeight - 6,
     ) + "px";
   refract(m);
-  let selected = m.querySelector(".picked");
+  let selected = m.firstChild.querySelector(".picked");
   if (selected) {
     m.firstChild.scrollTop = Math.max(0, selected.offsetTop - 95);
     selected.focus({ preventScroll: true });
@@ -487,7 +501,11 @@ function renderOverlay() {
       child.inert = !child.matches(".story,.shade");
     if (s.detail != "story") {
       let sh = $(".sheet");
-      refract(sh);
+      const syncGlass = refract(sh);
+      function dragSheet(dy) {
+        sh.style.transform = dy ? "translateY(" + dy + "px)" : "";
+        syncGlass(dy);
+      }
       let goal = sh.querySelector(":scope > .paper input[type=range]");
       if (goal) attachGlass(goal);
       let handle = sh.querySelector(".handle"),
@@ -498,20 +516,19 @@ function renderOverlay() {
       };
       handle.onpointermove = (e) => {
         if (handle.hasPointerCapture(e.pointerId))
-          sh.style.transform =
-            "translateY(" + Math.max(0, e.clientY - start) + "px)";
+          dragSheet(Math.max(0, e.clientY - start));
       };
-      handle.onpointercancel = () => (sh.style.transform = "");
+      handle.onpointercancel = () => dragSheet(0);
       handle.onpointerup = (e) => {
-        sh.style.transform = "";
+        dragSheet(0);
         if (e.clientY - start > 38) act(s, "close");
       };
-      sh.firstChild.onscroll = dismiss;
+
     }
   }
 }
 window.addEventListener("resize", () => {
-  dismiss();
+  if (menuOwner) goBack();
 });
 function filters() {
   const el = document.createElement("div");

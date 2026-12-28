@@ -417,6 +417,7 @@ function today() {
         s.raw ? "Show atmospheric photo" : "Show song cover",
       ),
     ) +
+    stats() +
     feed
       .map(
         (j) =>
@@ -441,8 +442,7 @@ function today() {
           "</div>",
       )
       .join("") +
-    "</section>" +
-    stats()
+    "</section>"
   );
 }
 function results() {
@@ -1328,6 +1328,7 @@ function act(s, g) {
 }
 s.el.addEventListener("click", (e) => {
   if (e.target.closest(".optic,.prism")) return;
+  if (menuOwner && !e.target.closest(".menu")) return goBack();
   let list = e.target.closest("[data-list]");
   if (list) {
     popup(list);
