@@ -1,0 +1,148 @@
+name: Publish UI OTA
+run-name: Publish UI OTA${{ inputs.notes && format(' — {0}', inputs.notes) || '' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Short summary of the UI update (optional)
+        required: false
+        type: string
+      include_scenes:
+        description: Include scenes.json and scene WebP images in the OTA bundle (~3 MB instead of ~45 KB)
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-ui-ota
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - name: Require main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Publish UI OTA only from main"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24
+
+      - name: Validate automation and OTA config
+        working-directory: .github/release
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run validate
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6 # v6.4.0
+
+      - name: Generate debug keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -keystore debug.keystore -storepass android \
+              -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 \
+              -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Run Android tests, screenshots and lint
+        run: ./gradlew :app:testDebugUnitTest :app:verifyRoborazziDebug :app:lintDebug --stacktrace
+
+      - name: Determine next UI OTA version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CURRENT=0
+          if gh release view ota-ui --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if gh release download ota-ui --repo "$GITHUB_REPOSITORY" --pattern ui-manifest.json --output "$RUNNER_TEMP/current-manifest.json" 2>/dev/null; then
+              CURRENT=$(jq -r '.uiVersion // 0' "$RUNNER_TEMP/current-manifest.json")
+            fi
+          fi
+          if ! [[ "$CURRENT" =~ ^[0-9]+$ ]]; then
+            echo "::error::Existing ui-manifest.json has invalid uiVersion: $CURRENT"
+            exit 1
+          fi
+          NEXT=$((CURRENT + 1))
+          echo "NEXT_UI_VERSION=$NEXT" >> "$GITHUB_ENV"
+
+      - name: Build and sign UI OTA bundle
+        working-directory: .github/release
+        env:
+          UI_VERSION: ${{ env.NEXT_UI_VERSION }}
+          UI_OTA_PRIVATE_KEY_PEM: ${{ secrets.UI_OTA_PRIVATE_KEY_PEM }}
+          UI_OTA_NOTES: ${{ inputs.notes }}
+          INCLUDE_SCENES: ${{ inputs.include_scenes }}
+          OUT_DIR: ${{ runner.temp }}/ui-ota
+        run: |
+          set -euo pipefail
+          if [ -z "$UI_OTA_PRIVATE_KEY_PEM" ]; then
+            echo "::error::UI_OTA_PRIVATE_KEY_PEM secret is required to sign UI OTA bundles"
+            exit 1
+          fi
+          npm --silent run build-ui-ota | tee "$RUNNER_TEMP/ui-ota-summary.json"
+
+      - name: Publish UI OTA prerelease channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ZIP_NAME="aftertaste-ui-v${NEXT_UI_VERSION}.zip"
+          ZIP_PATH="$RUNNER_TEMP/ui-ota/$ZIP_NAME"
+          MANIFEST_PATH="$RUNNER_TEMP/ui-ota/ui-manifest.json"
+          if ! gh release view ota-ui --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create ota-ui "$ZIP_PATH" "$MANIFEST_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target main \
+              --prerelease \
+              --title "AfterTaste UI OTA Channel" \
+              --notes "Automated signed Midnight UI over-the-air bundle channel. Marked as prerelease so the full APK updater (\`releases/latest\`) is never affected."
+          else
+            # Upload the new versioned zip first so ui-manifest.json never points at a missing asset.
+            gh release upload ota-ui "$ZIP_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload ota-ui "$MANIFEST_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+            # Keep the 5 newest bundle zips so in-flight client downloads never 404.
+            gh release view ota-ui --repo "$GITHUB_REPOSITORY" --json assets \
+              --jq '.assets[].name | select(test("^aftertaste-ui-v[0-9]+\\.zip$"))' \
+              | sort -V -r \
+              | tail -n +6 \
+              | while IFS= read -r OLD_ZIP; do
+                  [ -n "$OLD_ZIP" ] && gh release delete-asset ota-ui "$OLD_ZIP" --repo "$GITHUB_REPOSITORY" --yes || true
+                done
+          fi
+          {
+            echo "### Published UI OTA bundle #${NEXT_UI_VERSION}"
+            echo ""
+            echo "- Asset: \`${ZIP_NAME}\`"
+            echo "- Size: $(jq -r '.bundleSizeBytes' "$RUNNER_TEMP/ui-ota-summary.json") bytes ($(jq -r '.fileCount' "$RUNNER_TEMP/ui-ota-summary.json") files)"
+            echo "- SHA-256: \`$(jq -r '.bundleSha256' "$RUNNER_TEMP/ui-ota-summary.json")\`"
+            echo "- Compatible APK versionCode range: \`$(jq -r '.minNativeVersionCode' "$RUNNER_TEMP/ui-ota-summary.json")\` .. \`$(jq -r '.sourceVersionCode' "$RUNNER_TEMP/ui-ota-summary.json")\` (bridge v$(jq -r '.bridgeVersion' "$RUNNER_TEMP/ui-ota-summary.json"))"
+            echo "- Manifest URL: \`https://github.com/${GITHUB_REPOSITORY}/releases/download/ota-ui/ui-manifest.json\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up temporary files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ui-ota" "$RUNNER_TEMP/current-manifest.json" "$RUNNER_TEMP/ui-ota-summary.json"

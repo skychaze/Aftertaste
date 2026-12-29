@@ -9,6 +9,7 @@ import com.example.data.AppDatabase
 import com.example.data.MusicTrackerRepository
 import com.example.tracker.MusicTrackerEngine
 import com.example.update.AppUpdateManager
+import com.example.update.UiBundleManager
 
 class YTTrackerApplication : Application(), ImageLoaderFactory {
 
@@ -24,6 +25,9 @@ class YTTrackerApplication : Application(), ImageLoaderFactory {
     lateinit var updateManager: AppUpdateManager
         private set
 
+    lateinit var uiBundleManager: UiBundleManager
+        private set
+
     override fun onCreate() {
         super.onCreate()
         instance = this
@@ -32,6 +36,8 @@ class YTTrackerApplication : Application(), ImageLoaderFactory {
         trackerEngine = MusicTrackerEngine.getInstance(this, repository)
         updateManager = AppUpdateManager(this)
         updateManager.onAppStart()
+        uiBundleManager = UiBundleManager(this)
+        uiBundleManager.prepareForLaunch()
     }
 
     override fun newImageLoader(): ImageLoader =

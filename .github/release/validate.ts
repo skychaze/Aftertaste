@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { CORE_UI_FILES, readPinnedKotlinConstants } from './ota-ui.ts';
 
 const root = new URL('../../', import.meta.url);
+const rootPath = fileURLToPath(root);
 const version = readFileSync(new URL('version.txt', root), 'utf8').trim();
 assert.match(version, /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/);
 const code = (v: string) => v.split('.').reduce((n, part) => n * 1000 + Number(part), 0);
@@ -15,6 +19,22 @@ assert.equal(config.packages['.'].draft, true);
 assert.equal(config.packages['.']['force-tag-creation'], true);
 const changelog = readFileSync(new URL('CHANGELOG.md', root), 'utf8');
 assert.ok(changelog.includes(`## [${version}]`) || changelog.includes(`## ${version}`), 'Changelog must include the current version');
+
+// Validate UI OTA configuration and pinned Kotlin constants.
+const otaConfig = JSON.parse(readFileSync(new URL('ui-ota.json', root), 'utf8'));
+const kotlinOta = readPinnedKotlinConstants(rootPath);
+assert.equal(otaConfig.bridgeVersion, kotlinOta.bridgeVersion, 'ui-ota.json bridgeVersion must match UiBundleManager.NATIVE_BRIDGE_VERSION');
+assert.ok(Number.isInteger(otaConfig.minNativeVersionCode) && otaConfig.minNativeVersionCode > 0, 'ui-ota.json minNativeVersionCode must be positive');
+assert.ok(otaConfig.minNativeVersionCode <= code(version), 'ui-ota.json minNativeVersionCode must not exceed current version.txt');
+const pinnedKey = createPublicKey({
+  key: Buffer.from(kotlinOta.publicKeySpkiB64, 'base64'),
+  format: 'der',
+  type: 'spki',
+});
+assert.equal(pinnedKey.asymmetricKeyType, 'ec', 'Pinned UI OTA public key must be an EC key');
+for (const file of CORE_UI_FILES) {
+  assert.ok(readFileSync(new URL(file.repoPath, root)).length > 0, `Core UI file must be non-empty: ${file.repoPath}`);
+}
 
 // PR checks run on GitHub's merge ref, so HEAD^1 is the tested base.
 if (process.env.GITHUB_EVENT_NAME === 'pull_request') {

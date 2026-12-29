@@ -57,6 +57,25 @@ The APK job checks out the tag, validates its version, runs unit tests, screensh
 
 Version code is `major * 1000000 + minor * 1000 + patch`; each part is 0–999 and the code must increase. CI rejects inconsistent version/manifest/changelog changes. Do not manually edit release-owned files in ordinary PRs.
 
+## Publish UI OTA (instant UI updates without APK install)
+
+AfterTaste's Midnight UI (`app/src/main/assets/midnight/*` and optionally `design/midnight-scenes/assets/aftertaste/*`) can be pushed over the air without cutting an APK release. Installed apps silently check `ota-ui/ui-manifest.json` in the background, verify the ECDSA P-256 signature and SHA-256 hash against the public key pinned in `UiOtaManifest.kt`, stage the ~45 KB zip, and automatically apply it on the next app open (with automatic rollback to built-in APK assets if boot fails).
+
+Use UI OTA for changes strictly inside `app/src/main/assets/midnight/` (in-app SVG icons, CSS, themes, layouts, glass effects, JS UI logic using existing bridge actions, copy) and/or scene assets. Changes to Kotlin code, Room DB, permissions, `Android.send` bridge actions, or the home-screen launcher icon still require a normal APK release.
+
+After merging your UI PR to `main`:
+
+```sh
+gh workflow run publish-ui-ota.yml --ref main -f notes="Short description of UI change"
+```
+
+Add `-f include_scenes=true` only when `scenes.json` or `.webp` scene images changed (keeps typical UI bundles ~45 KB instead of ~3 MB).
+
+- `ui-ota.json` tracks `bridgeVersion` (must match `UiBundleManager.NATIVE_BRIDGE_VERSION`) and `minNativeVersionCode` (the oldest APK compatible with the current Midnight UI). Bump both when making incompatible Kotlin ↔ JS bridge changes.
+- Bundles are published to the dedicated `ota-ui` **prerelease** so GitHub's `releases/latest` endpoint (used by the full APK updater) and `vX.Y.Z` tags are never affected.
+- Signing requires the `UI_OTA_PRIVATE_KEY_PEM` repository secret matching `UiOtaVerifier.DEFAULT_PUBLIC_KEY_SPKI_B64`.
+- When a newer APK (`versionCode > sourceVersionCode`) is later installed, older OTA bundles are automatically purged in favor of the APK's built-in assets.
+
 ## Recovery
 
 - Failed preparation: fix its reported configuration/API problem and dispatch `prepare` again. No merge or publication has happened.
@@ -82,6 +101,7 @@ Version code is `major * 1000000 + minor * 1000 + patch`; each part is 0–999 a
 | **Prepare release** | Check main CI, dispatch `prepare`, inspect the resulting PR, approve its expected bot workflow if needed, and report CI. Stop before merge. |
 | **Merge release** | Inspect the three-file release diff; approve expected workflows if needed; after required CI passes, squash-merge with the head guard. Stop before publication. |
 | **Release** | Check the merged release PR and main CI; dispatch `release`; verify the resulting tag, notes and signed APK publication. Do not merge an unchecked PR. |
+| **Publish UI OTA** | Verify `main` CI passed and only Midnight UI/scene changes are needed; dispatch `publish-ui-ota.yml` on `main` (set `include_scenes=true` only if scenes changed) and verify the `ota-ui` prerelease manifest/zip. |
 | **Retry release vX.Y.Z** | Inspect the existing unpublished draft/tag; dispatch `release.yml` on main with that tag. Never move a tag or replace a public APK. |
 
 If no PR is specified, use the current branch's open PR; for release operations, use the single release PR. If there is ambiguity, report candidates instead of guessing. When T3's PR watcher is available, use it to resume after checks finish instead of starting duplicate work.
