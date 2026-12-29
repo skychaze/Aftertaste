@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.5](https://github.com/skychaze/Aftertaste/compare/v1.3.4...v1.3.5) (2026-12-29)
+
+
+### Features
+
+* play linked YouTube videos inside AfterTaste and refresh unclassified genres ([#63](https://github.com/skychaze/Aftertaste/issues/63)) ([1d02db2](https://github.com/skychaze/Aftertaste/commit/1d02db28940a060f7aade0269ed787eda6083fc4))
+
 ## [1.3.4](https://github.com/skychaze/Aftertaste/compare/v1.3.3...v1.3.4) (2026-12-28)
 
 
