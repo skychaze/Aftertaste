@@ -420,6 +420,18 @@ interface MusicTrackerDao {
     )
     suspend fun getUnclassifiedTracksSync(): List<UnclassifiedTrackRow>
 
+    // Each distinct song votes once, regardless of repeat plays.
+    @Query("""
+        SELECT genre FROM playback_sessions
+        WHERE LOWER(TRIM(artist)) = LOWER(TRIM(:artist))
+          AND LOWER(TRIM(title)) != LOWER(TRIM(:title))
+          AND (:album = '' OR LOWER(TRIM(album)) = LOWER(TRIM(:album)))
+          AND durationSeconds >= 5 AND genre IS NOT NULL
+          AND LOWER(TRIM(genre)) NOT IN ('', 'other', 'unclassified')
+        GROUP BY LOWER(TRIM(title)), genre
+    """)
+    suspend fun relatedGenres(artist: String, title: String, album: String): List<String>
+
     @Query(
         """
         SELECT * FROM playback_sessions

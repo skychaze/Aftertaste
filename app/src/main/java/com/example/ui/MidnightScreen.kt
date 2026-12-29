@@ -226,7 +226,7 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
     val selection = rememberScenes(state.trackerState)
     var attached by remember { mutableStateOf<WebView?>(null) }
     var overlay by remember { mutableStateOf(false) }
-    var update by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var videoTrack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Array<String>?>(null) }
     var journal by remember { mutableStateOf<String?>(null) }
     val entries = journal?.let { date ->
         remember(date) { viewModel.journalFor(date) }.collectAsStateWithLifecycle(initialValue=null).value
@@ -240,7 +240,15 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             "tab" -> TrackerTab.entries.getOrNull(n)?.let(viewModel::selectTab)
             "theme" -> viewModel.toggleTheme()
             "access" -> viewModel.openNotificationListenerSettings(context)
-            "update" -> update = true
+            "requestTrack" -> if (track != null) videoTrack = arrayOf(track.title, track.artist)
+            "update" -> if (presentUpdate(updateManager.state.value).action == UpdateAction.CHECK)
+                updateManager.checkForUpdate()
+            "updateAction" -> when (presentUpdate(updateManager.state.value).action) {
+                UpdateAction.CHECK -> updateManager.checkForUpdate()
+                UpdateAction.DOWNLOAD -> updateManager.startDownload()
+                UpdateAction.INSTALL -> updateManager.installUpdate()
+                null -> Unit
+            }
             "open" -> if (track == null) viewModel.launchYouTubeMusic(context)
                 else openTrackInYouTubeMusic(context, track.title, track.artist)
             "command" -> PlaybackCommand.entries.find { it.name == arg }?.let(viewModel::sendPlaybackCommand)
@@ -291,6 +299,9 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             view.destroy()
         },
     )
+    videoTrack?.let { track ->
+        VideoPlayerDialog(track[0], track[1], state.isDarkTheme) { videoTrack = null }
+    }
     val web = attached ?: return
     LifecycleResumeEffect(web) {
         web.onResume()
@@ -312,12 +323,24 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             web.dispatchScript("clock(${t.trackPositionMs},${t.todayTotalSeconds},$elapsed)")
         }
         val status by updateManager.state.collectAsStateWithLifecycle()
-        LaunchedEffect(web, status.phase, status.progress) {
+        LaunchedEffect(web, status) {
+            val display = presentUpdate(status)
+            val sheet = JSONObject().apply {
+                put("status", display.status)
+                put("action", display.actionLabel)
+                put("installed", "Installed v${status.installed.versionName} (${status.installed.versionCode})")
+                put("notes", status.release?.releaseNotes)
+            }
+            val safeSheet = sheet.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+            web.dispatchScript("setUpdateInfo($safeSheet)")
             val percent = (status.progress * 100).toInt().coerceIn(0, 100)
             web.dispatchScript("updateBadge('${status.phase.name}', $percent)")
         }
         // Position ticks update only the seek thumb, never rebuild the glass layers.
-        val pageState = state.copy(trackerState = t.copy(trackPositionMs=0,todayTotalSeconds=0,currentSessionSeconds=0),
+        val pageState = state.copy(
+            genreBackfill = if (state.selectedTab == TrackerTab.GENRES && state.selectedGenre == "Other")
+                state.genreBackfill else GenreBackfillState(),
+            trackerState = t.copy(trackPositionMs=0,todayTotalSeconds=0,currentSessionSeconds=0),
             todayTrackFeed = if (state.todayTrackFeed.firstOrNull()?.isActivelyPlaying == true)
                 state.todayTrackFeed.toMutableList().apply { this[0] = first().copy(durationSeconds=0) } else state.todayTrackFeed)
         LaunchedEffect(pageState,selection.scene,selection.photo,entries) {
@@ -327,5 +350,5 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             web.dispatchScript("receive($safeJson)")
         }
     }
-    if (update) AppUpdateDialog(updateManager) { update = false }
+
 }

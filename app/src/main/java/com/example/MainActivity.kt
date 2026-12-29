@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshTrackingState()
+        viewModel.scanGenresOnOpen()
         (application as YTTrackerApplication).updateManager.apply {
             onActivityResumed()
             checkOnForeground()

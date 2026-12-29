@@ -110,7 +110,7 @@ function receive(data) {
   const changed = s.tab !== data.tab;
   if (
     !changed &&
-    (scrubbing || menuOwner || ["edit", "goal", "story", "palette"].includes(s.detail))
+    (scrubbing || menuOwner || ["edit", "goal", "story", "palette", "updates"].includes(s.detail))
   ) {
     deferred = data;
     return;
@@ -963,12 +963,37 @@ function saveCard() {
     .slice(4, -1)
     .replaceAll('"', "");
 }
+let updateInfo = {status:"Checking for updates…", installed:""};
+function setUpdateInfo(info) {
+  const previous = updateInfo;
+  updateInfo = info;
+  if (s.detail === "updates") {
+    if (previous.action === info.action && previous.notes === info.notes &&
+        previous.installed === info.installed) {
+      $(".updateBody [role=status]").textContent = info.status;
+      return;
+    }
+    const notesY = $(".updateBody .notes")?.scrollTop || 0;
+    const y = $(".sheet > .paper")?.scrollTop || 0;
+    renderOverlay();
+    $(".sheet > .paper").scrollTop = y;
+    if ($(".updateBody .notes")) $(".updateBody .notes").scrollTop = notesY;
+  }
+}
 function sheet() {
   let d = s.detail,
     i = s.track,
     h = "",
     body = "",
     close = btn(ico("close"), "close", "", "Close");
+  if (d === "updates") {
+    h = "App updates";
+    body = '<div class="updateBody"><p role="status">' + escapeText(updateInfo.status) +
+      '</p>' + sub(escapeText(updateInfo.installed)) +
+      (updateInfo.notes ? '<p class="notes">' + escapeText(updateInfo.notes) + '</p>' : '') +
+      (updateInfo.action ? cta(escapeText(updateInfo.action), "updateAction") : "") +
+      cta("Close","close") + '</div>';
+  }
   if (d === "palette") {
     h = "Backgrounds";
     body = chooser(0);
@@ -1017,7 +1042,9 @@ function sheet() {
           link("Edit genre", "edit"),
           "row",
         ) +
-        cta("Open in YouTube Music", "open" + i) +
+        '<div class="trackActions">' +
+        cta(ico("play",18,true) + " Play", "requestTrack" + i) +
+        btn('<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#f03"/><circle cx="16" cy="16" r="10" fill="none" stroke="white"/><path d="M13 10.5v11l9-5.5z" fill="white"/></svg>', "open" + i, "musicLink", "Open in YouTube Music") + "</div>" +
         (i === 0 && model.canRepeat
           ? cta("Repeat " + model.repeat.toLowerCase(), "repeat")
           : "");
@@ -1211,6 +1238,9 @@ function act(s, g) {
     case "mode":
       return send("theme");
     case "update":
+      send("update");
+      return show("updates");
+    case "updateAction":
     case "access":
     case "scan":
       return send(a);
@@ -1243,6 +1273,9 @@ function act(s, g) {
       s.track = n;
       s.selectedId = items[n].id;
       return show("track");
+    case "requestTrack":
+      send("requestTrack", items[n].id);
+      return goBack();
     case "open":
       return send("open", items[n].id);
     case "like":

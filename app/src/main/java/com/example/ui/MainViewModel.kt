@@ -1046,6 +1046,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _analyticsState.update { it.copy(isDarkTheme = next) }
     }
 
+    private var lastScan: Long? = null
+
+    fun scanGenresOnOpen() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastScan?.let { now - it < 300_000 } == true) return
+        lastScan = now
+        reclassifyUnclassifiedGenres()
+    }
+
     fun reclassifyUnclassifiedGenres() {
         if (isBackfillingGenres) return
         isBackfillingGenres = true
@@ -1076,6 +1085,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     )
                 }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _analyticsState.update { it.copy(genreBackfill = GenreBackfillState()) }
             } finally {
                 isBackfillingGenres = false
             }

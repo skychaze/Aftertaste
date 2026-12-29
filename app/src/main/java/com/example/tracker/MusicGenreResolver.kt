@@ -111,7 +111,7 @@ object MusicGenreResolver {
             dao?.getResolvedGenre(key)?.let { cached ->
                 val ttl = cacheTtlMs(cached.source)
                 if (cached.source == "manual" ||
-                    (cached.source.startsWith(SOURCE_VERSION) && System.currentTimeMillis() - cached.resolvedAt < ttl)
+                    (cached.source != "v3_unknown" && cached.source.startsWith(SOURCE_VERSION) && System.currentTimeMillis() - cached.resolvedAt < ttl)
                 ) return@withKeyLock cached.genre
             }
 
@@ -139,7 +139,7 @@ object MusicGenreResolver {
 
             val outcome = resolveSources(cleanArtist, cleanTitle, cleanAlbum, dao)
             val result = outcome.resolution
-            val isFallback = result.source in setOf("local", "unknown", "artist_cache")
+            val isFallback = result.source in setOf("local", "unknown", "artist_cache", "history")
             if (isFallback) {
                 dao?.getResolvedGenre(key)?.let { saved ->
                     if (saved.source == "manual") return@withKeyLock saved.genre
@@ -160,7 +160,7 @@ object MusicGenreResolver {
                 trackKey = key,
                 genre = result.genre,
                 confidence = result.confidence,
-                source = SOURCE_VERSION + result.source,
+                source = if (result.source == "unknown") "v3_history_unknown" else SOURCE_VERSION + result.source,
                 resolvedAt = System.currentTimeMillis()
             )
             if (!isFallback && result.genre != "Other") {
@@ -228,13 +228,18 @@ object MusicGenreResolver {
     }
 
     internal fun cacheTtlMs(source: String): Long =
-        if (source.endsWith("unknown") || source.endsWith("local") || source.endsWith("artist_cache")) FALLBACK_TTL_MS else REMOTE_TTL_MS
+        if (source.endsWith("history") || source.endsWith("unknown") || source.endsWith("local") || source.endsWith("artist_cache")) FALLBACK_TTL_MS else REMOTE_TTL_MS
 
     internal fun escapeLucenePhrase(value: String): String =
         value.replace("\\", "\\\\")
             .replace("\"", "\\\"")
             .replace(Regex("[\\r\\n]+"), " ")
             .trim()
+
+    internal fun consensus(labels: List<String>, minimum: Int): String? {
+        val best = labels.groupingBy { it }.eachCount().maxByOrNull { it.value } ?: return null
+        return best.key.takeIf { best.value >= minimum && best.value * 5 >= labels.size * 4 }
+    }
 
     private suspend fun resolveSources(
         artist: String,
@@ -308,6 +313,13 @@ object MusicGenreResolver {
         val labeled = GenreTags.withTitleLanguage(local, title)
         if (labeled != "Other") {
             return LookupOutcome(GenreResolution(labeled, 0.45, "local"), hadNetworkError)
+        }
+
+        if (dao != null && artist.isNotBlank() && !GenreTags.isPlaceholderArtist(artist)) {
+            val albumMatch = if (album.isNotBlank() && !album.startsWith("Unknown", true))
+                consensus(dao.relatedGenres(artist, title, album), 2) else null
+            val match = albumMatch ?: consensus(dao.relatedGenres(artist, title, ""), 3)
+            if (match != null) return LookupOutcome(GenreResolution(match, 0.55, "history"), hadNetworkError)
         }
 
         // 8. Optional future fallback provider (e.g. Gemini AI — null by default under Option A)
