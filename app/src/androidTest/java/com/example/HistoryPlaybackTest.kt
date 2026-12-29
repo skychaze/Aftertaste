@@ -14,6 +14,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HistoryPlaybackTest {
+    @Test fun bindsToStoppedBrowserAndConfirmsPlayback() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val result = com.example.ui.playThroughBrowser(context,
+            android.content.ComponentName(context, BrowserFixture::class.java), "Ocean", "Example")
+        assertTrue(result.connected)
+        assertNull(result.message)
+    }
+
+    @Test fun missingBrowserFailsWithoutOpeningAnActivity() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val result = com.example.ui.playThroughBrowser(context,
+            android.content.ComponentName(context, "com.example.MissingService"), "Ocean", "Example")
+        assertFalse(result.connected)
+    }
+
     @Test fun requestsSearchAndConfirmsMetadataWithoutLaunchingAnActivity() = runBlocking {
         val session = MediaSession(InstrumentationRegistry.getInstrumentation().targetContext, "HistoryTest")
         try {
