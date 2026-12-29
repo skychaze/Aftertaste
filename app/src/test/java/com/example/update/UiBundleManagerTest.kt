@@ -223,6 +223,8 @@ class UiBundleManagerTest {
             assertTrue(nextSession.openAsset("aftertaste/scenes.json").bufferedReader().use { it.readText() }.contains("neon_rain"))
 
             nextSession.confirmActiveBundleBooted()
+            assertEquals("UI #2 applied", nextSession.feedback.value.text)
+            assertFalse(nextSession.rollbackFailedBundle())
             assertFalse(nextSession.state.value.awaitingConfirmation)
         }
     }
@@ -355,10 +357,16 @@ class UiBundleManagerTest {
         ) { manifestUrl ->
             val manager = UiBundleManager(context, manifestUrl, 1003005L, publicKeySpkiB64 = publicKeyB64, allowLoopbackForTest = true)
             manager.checkInBackground(force = true, now = 1_000L).join()
-            assertNotNull(manager.prepareForLaunch())
+            manager.activateStaged()
             assertEquals(4, manager.state.value.activeUiVersion)
+            manager.confirmActiveBundleBooted(null)
+            assertTrue(manager.state.value.awaitingConfirmation)
+            manager.confirmActiveBundleBooted(3)
+            assertTrue(manager.state.value.awaitingConfirmation)
 
+            assertFalse(manager.rollbackFailedBundle(3))
             assertTrue(manager.rollbackFailedBundle())
+            assertTrue(manager.feedback.value.notifyUser)
             assertNull(manager.state.value.activeUiVersion)
             assertFalse(manager.openAsset("midnight/main.js").bufferedReader().use { it.readText() }.contains("// hung"))
             assertFalse(manager.rollbackFailedBundle())
@@ -392,6 +400,7 @@ class UiBundleManagerTest {
             val manager = UiBundleManager(context, manifestUrl, 1003005L, publicKeySpkiB64 = publicKeyB64, allowLoopbackForTest = true)
             manager.checkInBackground(force = true, now = 1_000L).join()
             assertNull(manager.state.value.stagedUiVersion)
+            assertTrue(manager.feedback.value.text.contains("failed"))
         }
     }
 
