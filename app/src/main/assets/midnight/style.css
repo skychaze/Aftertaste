@@ -4492,8 +4492,5 @@ body {
 
 #app .field input[type="search"]:focus { outline: none; }
 #app .field:focus-within { box-shadow: inset 0 0 0 1.5px var(--a); }
-#app .trackActions { display:flex; align-items:center; gap:12px; margin-top:18px; }
-#app .trackActions .cta { flex:1; margin:0; gap:7px; }
-#app .trackActions .musicLink { width:46px; height:46px; background:var(--ice); border-radius:50%; }
 #app .updateBody { overflow-wrap:anywhere; }
 #app .updateBody .notes { white-space:pre-line; max-height:180px; overflow:auto; font-size:14px; }

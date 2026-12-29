@@ -1047,9 +1047,7 @@ function sheet() {
           link("Edit genre", "edit"),
           "row",
         ) +
-        '<div class="trackActions">' +
-        cta(ico("play",18,true) + " Play", "requestTrack" + i) +
-        btn('<svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="16" fill="#f03"/><circle cx="16" cy="16" r="10" fill="none" stroke="white"/><path d="M13 10.5v11l9-5.5z" fill="white"/></svg>', "open" + i, "musicLink", "Open in YouTube Music") + "</div>" +
+        cta("Open in YouTube Music", "open" + i) +
         (i === 0 && model.canRepeat
           ? cta("Repeat " + model.repeat.toLowerCase(), "repeat")
           : "");
@@ -1278,9 +1276,6 @@ function act(s, g) {
       s.track = n;
       s.selectedId = items[n].id;
       return show("track");
-    case "requestTrack":
-      send("requestTrack", items[n].id);
-      return goBack();
     case "open":
       return send("open", items[n].id);
     case "like":
