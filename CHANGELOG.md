@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.7](https://github.com/skychaze/Aftertaste/compare/v1.3.6...v1.3.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* apply signed UI updates immediately and report check results ([#68](https://github.com/skychaze/Aftertaste/issues/68)) ([2444745](https://github.com/skychaze/Aftertaste/commit/24447457c9a43eb9a408c17b2097f383a236be53))
+* restore Open in YouTube Music in song details ([#67](https://github.com/skychaze/Aftertaste/issues/67)) ([afd4758](https://github.com/skychaze/Aftertaste/commit/afd47586c6abe89ea5bbd73dce7926103bf53c80))
+
 ## [1.3.6](https://github.com/skychaze/Aftertaste/compare/v1.3.5...v1.3.6) (2026-12-29)
 
 
