@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.6](https://github.com/skychaze/Aftertaste/compare/v1.3.5...v1.3.6) (2026-12-29)
+
+
+### Features
+
+* support signed over-the-air UI bundle updates ([#65](https://github.com/skychaze/Aftertaste/issues/65)) ([fa54f33](https://github.com/skychaze/Aftertaste/commit/fa54f33a7ce72ab65f9788879241eb832cce2555))
+
 ## [1.3.5](https://github.com/skychaze/Aftertaste/compare/v1.3.4...v1.3.5) (2026-12-29)
 
 
