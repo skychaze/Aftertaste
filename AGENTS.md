@@ -2,7 +2,7 @@
 
 ## GitHub and releases
 
-Read [docs/releases.md](docs/releases.md) for the exact process and short agent prompts: **Check CI**, **Fix CI**, **Merge PR**, **Prepare release**, **Merge release**, **Release**, and **Retry release vX.Y.Z**.
+Read [docs/releases.md](docs/releases.md) for the exact process and short agent prompts: **Check CI**, **Fix CI**, **Merge PR**, **Prepare release**, **Merge release**, **Release**, **Publish UI OTA**, and **Retry release vX.Y.Z**.
 
 Normal PR → required Android and automation CI → maintainer/agent squash merge → manual release preparation → release PR CI and squash merge → manual release → tag and checked APK publication. No workflow automatically merges PRs. Preparation and release are separate dispatch operations; neither runs on every push.
 

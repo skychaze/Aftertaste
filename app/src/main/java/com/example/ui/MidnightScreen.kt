@@ -25,12 +25,15 @@ import com.example.tracker.GenreTags
 import com.example.tracker.PlaybackCommand
 import com.example.ui.components.*
 import com.example.update.AppUpdateManager
+import com.example.update.UiBundleManager
 import java.io.File
 import kotlinx.coroutines.*
 import org.json.JSONArray
 import org.json.JSONObject
 
 private const val ORIGIN = "https://appassets.androidplatform.net/"
+private const val UI_BOOT_TIMEOUT_MS = 10_000L
+private val NO_STORE_HEADERS = mapOf("Cache-Control" to "no-store")
 
 private fun WebView.dispatchScript(script: String) {
     post {
@@ -42,8 +45,14 @@ private class Actions(private val receive: (String, String) -> Unit) {
     @JavascriptInterface fun send(name: String, value: String) = receive(name, value)
 }
 
-// Only local, packaged resources can execute. Artwork URLs are opaque keys from the current model.
-private class MidnightClient(private val context: Context, private val scope: CoroutineScope, val ready: (WebView) -> Unit) : WebViewClient() {
+// Only local packaged resources or cryptographically verified OTA UI bundles can execute.
+// Artwork URLs are opaque keys from the current model.
+private class MidnightClient(
+    private val context: Context,
+    private val uiBundleManager: UiBundleManager,
+    private val scope: CoroutineScope,
+    val ready: (WebView) -> Unit,
+) : WebViewClient() {
     @Volatile var tracks: Map<String, UniqueTrackItem> = emptyMap()
     private val pending = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val slots = Semaphore(3)
@@ -78,18 +87,18 @@ private class MidnightClient(private val context: Context, private val scope: Co
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
         val url = request.url.toString()
-        val missing = WebResourceResponse("text/plain", "UTF-8", 404, "Missing", mapOf("Cache-Control" to "no-store"), byteArrayOf().inputStream())
+        val missing = WebResourceResponse("text/plain", "UTF-8", 404, "Missing", NO_STORE_HEADERS, byteArrayOf().inputStream())
         if (!url.startsWith(ORIGIN)) return missing
         val path = url.removePrefix(ORIGIN)
         return runCatching {
             val (type, stream) = when (path) {
-                "" -> "text/html" to context.assets.open("midnight/index.html")
-                "main.js", "glass.js" -> "application/javascript" to context.assets.open("midnight/$path")
-                "style.css" -> "text/css" to context.assets.open("midnight/style.css")
+                "" -> "text/html" to uiBundleManager.openAsset("midnight/index.html")
+                "main.js", "glass.js" -> "application/javascript" to uiBundleManager.openAsset("midnight/$path")
+                "style.css" -> "text/css" to uiBundleManager.openAsset("midnight/style.css")
                 "font.ttf" -> "font/ttf" to manropeStream()
                 else -> {
                     if (path.matches(Regex("scene/[a-z0-9_]+"))) {
-                        "image/webp" to context.assets.open("aftertaste/scenes/${path.substringAfter('/')}.webp")
+                        "image/webp" to uiBundleManager.openAsset("aftertaste/scenes/${path.substringAfter('/')}.webp")
                     } else {
                         if (!path.startsWith("cover/")) return missing
                         val track = tracks[path.removePrefix("cover/").substringBefore('?')] ?: return missing
@@ -105,7 +114,14 @@ private class MidnightClient(private val context: Context, private val scope: Co
                     }
                 }
             }
-            WebResourceResponse(type, if (type.startsWith("image")) null else "UTF-8", stream)
+            WebResourceResponse(
+                type,
+                if (type.startsWith("image")) null else "UTF-8",
+                200,
+                "OK",
+                NO_STORE_HEADERS,
+                stream,
+            )
         }.getOrDefault(missing)
     }
 }
@@ -219,32 +235,51 @@ private suspend fun share(context: Context, png: String) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateManager) {
+internal fun MidnightScreen(
+    viewModel: MainViewModel,
+    updateManager: AppUpdateManager,
+    uiBundleManager: UiBundleManager,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.analyticsState.collectAsStateWithLifecycle()
+    val uiBundleState by uiBundleManager.state.collectAsStateWithLifecycle()
     val selection = rememberScenes(state.trackerState)
     var attached by remember { mutableStateOf<WebView?>(null) }
+    var pageGeneration by remember { mutableIntStateOf(0) }
     var overlay by remember { mutableStateOf(false) }
     var videoTrack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Array<String>?>(null) }
     var journal by remember { mutableStateOf<String?>(null) }
     val entries = journal?.let { date ->
         remember(date) { viewModel.journalFor(date) }.collectAsStateWithLifecycle(initialValue=null).value
     }
-    val client = remember { MidnightClient(context.applicationContext, scope) { attached = it } }
+    val client = remember(uiBundleManager) {
+        MidnightClient(context.applicationContext, uiBundleManager, scope) {
+            attached = it
+            pageGeneration++
+        }
+    }
     val handle by rememberUpdatedState<(String, String) -> Unit> { action, arg ->
         val n = arg.toIntOrNull() ?: -1
         val track = client.tracks[arg.substringBefore(':')]
         when (action) {
+            "uiReady" -> uiBundleManager.confirmActiveBundleBooted()
             "overlay" -> overlay = arg == "true"
             "tab" -> TrackerTab.entries.getOrNull(n)?.let(viewModel::selectTab)
             "theme" -> viewModel.toggleTheme()
             "access" -> viewModel.openNotificationListenerSettings(context)
             "requestTrack" -> if (track != null) videoTrack = arrayOf(track.title, track.artist)
-            "update" -> if (presentUpdate(updateManager.state.value).action == UpdateAction.CHECK)
-                updateManager.checkForUpdate()
+            "update" -> {
+                if (presentUpdate(updateManager.state.value).action == UpdateAction.CHECK) {
+                    updateManager.checkForUpdate()
+                }
+                uiBundleManager.checkInBackground(force = true)
+            }
             "updateAction" -> when (presentUpdate(updateManager.state.value).action) {
-                UpdateAction.CHECK -> updateManager.checkForUpdate()
+                UpdateAction.CHECK -> {
+                    updateManager.checkForUpdate()
+                    uiBundleManager.checkInBackground(force = true)
+                }
                 UpdateAction.DOWNLOAD -> updateManager.startDownload()
                 UpdateAction.INSTALL -> updateManager.installUpdate()
                 null -> Unit
@@ -287,6 +322,7 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.blockNetworkLoads = true
+            settings.cacheMode = WebSettings.LOAD_NO_CACHE
             webViewClient = client
             addJavascriptInterface(Actions { name, value -> scope.launch(Dispatchers.Main.immediate) { handle(name,value) } }, "Android")
             loadUrl(ORIGIN)
@@ -303,6 +339,15 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
         VideoPlayerDialog(track[0], track[1], state.isDarkTheme) { videoTrack = null }
     }
     val web = attached ?: return
+    LaunchedEffect(web, uiBundleState.activeUiVersion, uiBundleState.awaitingConfirmation) {
+        if (uiBundleState.activeUiVersion != null && uiBundleState.awaitingConfirmation) {
+            delay(UI_BOOT_TIMEOUT_MS)
+            if (uiBundleManager.state.value.awaitingConfirmation && uiBundleManager.rollbackFailedBundle()) {
+                invalidateSceneCatalogCache()
+                web.loadUrl(ORIGIN)
+            }
+        }
+    }
     LifecycleResumeEffect(web) {
         web.onResume()
         onPauseOrDispose { web.onPause() }
@@ -311,24 +356,30 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
         web.dispatchScript("goBack()")
     }
     if (selection.catalog.isNotEmpty()) {
-        LaunchedEffect(Unit) {
-            val catalog = withContext(Dispatchers.IO) { context.assets.open("aftertaste/scenes.json").bufferedReader().use { it.readText() } }
+        LaunchedEffect(web, pageGeneration) {
+            val catalog = withContext(Dispatchers.IO) {
+                uiBundleManager.openAsset("aftertaste/scenes.json").bufferedReader().use { it.readText() }
+            }
             web.dispatchScript("catalog($catalog)")
         }
         val t = state.trackerState
         val elapsed = state.todayTrackFeed.firstOrNull {
             it.title == t.trackTitle && it.artist == t.artist
         }?.durationSeconds ?: t.currentSessionSeconds
-        LaunchedEffect(t.trackPositionMs,t.todayTotalSeconds,elapsed) {
+        LaunchedEffect(pageGeneration, t.trackPositionMs, t.todayTotalSeconds, elapsed) {
             web.dispatchScript("clock(${t.trackPositionMs},${t.todayTotalSeconds},$elapsed)")
         }
         val status by updateManager.state.collectAsStateWithLifecycle()
-        LaunchedEffect(web, status) {
+        LaunchedEffect(web, pageGeneration, status, uiBundleState) {
             val display = presentUpdate(status)
+            val uiSuffix = buildString {
+                uiBundleState.activeUiVersion?.let { append(" • UI #$it") }
+                uiBundleState.stagedUiVersion?.let { append(" (UI #$it next launch)") }
+            }
             val sheet = JSONObject().apply {
                 put("status", display.status)
                 put("action", display.actionLabel)
-                put("installed", "Installed v${status.installed.versionName} (${status.installed.versionCode})")
+                put("installed", "Installed v${status.installed.versionName} (${status.installed.versionCode})$uiSuffix")
                 put("notes", status.release?.releaseNotes)
             }
             val safeSheet = sheet.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -343,7 +394,7 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             trackerState = t.copy(trackPositionMs=0,todayTotalSeconds=0,currentSessionSeconds=0),
             todayTrackFeed = if (state.todayTrackFeed.firstOrNull()?.isActivelyPlaying == true)
                 state.todayTrackFeed.toMutableList().apply { this[0] = first().copy(durationSeconds=0) } else state.todayTrackFeed)
-        LaunchedEffect(pageState,selection.scene,selection.photo,entries) {
+        LaunchedEffect(pageGeneration, pageState, selection.scene, selection.photo, entries) {
             val (json, tracks) = withContext(Dispatchers.Default) { pageState.page(selection,entries) }
             client.tracks = tracks
             val safeJson = json.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")

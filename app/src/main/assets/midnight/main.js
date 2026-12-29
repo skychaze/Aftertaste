@@ -70,7 +70,8 @@ function catalog(list) {
 let seekUntil = 0,
   searchTimer,
   deferred,
-  elapsed = 0;
+  elapsed = 0,
+  uiReadySent = false;
 const listening = (time) =>
   time >= 3600 ? hm(Math.floor(time / 60)) : fmt(time);
 const nameFor = (name) =>
@@ -247,6 +248,10 @@ function receive(data) {
   }
   const scroll = $(".sheet>.paper")?.scrollTop;
   draw(!changed);
+  if (!uiReadySent) {
+    uiReadySent = true;
+    send("uiReady", "1");
+  }
   if (scroll && $(".sheet>.paper")) $(".sheet>.paper").scrollTop = scroll;
   if (fade) {
     const copy = document.createElement("div");

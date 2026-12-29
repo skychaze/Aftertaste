@@ -6,7 +6,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test *.test.ts",
     "release": "node run.ts",
-    "validate": "node validate.ts"
+    "validate": "node validate.ts",
+    "build-ui-ota": "node ota-ui.ts"
   },
   "dependencies": {
     "release-please": "17.11.2"

@@ -22,6 +22,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val app = application as YTTrackerApplication
+        app.uiBundleManager.prepareForLaunch()
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
@@ -55,7 +57,8 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme(darkTheme = isDarkTheme) {
                 MidnightScreen(
                     viewModel = viewModel,
-                    updateManager = (application as YTTrackerApplication).updateManager,
+                    updateManager = app.updateManager,
+                    uiBundleManager = app.uiBundleManager,
                 )
             }
         }
@@ -63,12 +66,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val app = application as YTTrackerApplication
         viewModel.refreshTrackingState()
         viewModel.scanGenresOnOpen()
-        (application as YTTrackerApplication).updateManager.apply {
+        app.updateManager.apply {
             onActivityResumed()
             checkOnForeground()
         }
+        app.uiBundleManager.checkInBackground()
     }
 
     override fun onStop() {

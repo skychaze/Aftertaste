@@ -59,6 +59,13 @@ internal data class Scene(
 
 @Volatile
 private var cachedScenes: List<Scene>? = null
+@Volatile
+private var cachedScenesBundleVersion: Int? = null
+
+internal fun invalidateSceneCatalogCache() {
+    cachedScenes = null
+    cachedScenesBundleVersion = null
+}
 
 private val sampledColorCache: MutableMap<String, Int> = Collections.synchronizedMap(
     object : LinkedHashMap<String, Int>(32, 0.75f, true) {
@@ -67,8 +74,13 @@ private val sampledColorCache: MutableMap<String, Int> = Collections.synchronize
 )
 
 internal fun loadScenes(context: Context): List<Scene> {
-    cachedScenes?.let { return it }
-    val json = context.assets.open("aftertaste/scenes.json").bufferedReader().use { JSONArray(it.readText()) }
+    val bundleManager = (context.applicationContext as? com.example.YTTrackerApplication)?.uiBundleManager
+    val activeVersion = bundleManager?.state?.value?.activeUiVersion
+    val cached = cachedScenes
+    if (cached != null && cachedScenesBundleVersion == activeVersion) return cached
+    val stream = bundleManager?.openAsset("aftertaste/scenes.json")
+        ?: context.assets.open("aftertaste/scenes.json")
+    val json = stream.bufferedReader().use { JSONArray(it.readText()) }
     val loaded = List(json.length()) { i ->
         val item = json.getJSONObject(i)
         val tags = item.getJSONArray("tags")
@@ -81,6 +93,7 @@ internal fun loadScenes(context: Context): List<Scene> {
         )
     }
     cachedScenes = loaded
+    cachedScenesBundleVersion = activeVersion
     return loaded
 }
 
