@@ -31,6 +31,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class GenreResolutionTest {
+    @Test fun historyRequiresDistinctSongsAndStrongAgreement() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
+            AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.musicTrackerDao()
+            val repo = MusicTrackerRepository(dao, db)
+            for (title in listOf("One", "One", "Two", "Target")) {
+                val id = repo.startSession("2026-10-05", 2026, 10, title, "Singer", "Album", "Rock", null, "music")
+                repo.updateSession(id, 10_000L, 60L, null, true)
+            }
+            val votes = dao.relatedGenres("Singer", "Target", "Album")
+            assertEquals(2, votes.size)
+            assertEquals("Rock", MusicGenreResolver.consensus(votes, 2))
+            assertNull(MusicGenreResolver.consensus(votes, 3))
+            assertNull(MusicGenreResolver.consensus(votes + "Pop", 2))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun tagsUseWeightsAndIgnoreLabels() {
         assertEquals("Rock", GenreTags.score(listOf(GenreTag("seen live", 500), GenreTag("rock", 40), GenreTag("pop", 10)), 0.9)?.genre)
         assertNull(GenreTags.mapTag("1990s"))
