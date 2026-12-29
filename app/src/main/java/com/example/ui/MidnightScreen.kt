@@ -226,7 +226,7 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
     val selection = rememberScenes(state.trackerState)
     var attached by remember { mutableStateOf<WebView?>(null) }
     var overlay by remember { mutableStateOf(false) }
-    var playbackRequest by remember { mutableStateOf<Job?>(null) }
+    var videoTrack by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Array<String>?>(null) }
     var journal by remember { mutableStateOf<String?>(null) }
     val entries = journal?.let { date ->
         remember(date) { viewModel.journalFor(date) }.collectAsStateWithLifecycle(initialValue=null).value
@@ -240,21 +240,7 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             "tab" -> TrackerTab.entries.getOrNull(n)?.let(viewModel::selectTab)
             "theme" -> viewModel.toggleTheme()
             "access" -> viewModel.openNotificationListenerSettings(context)
-            "requestTrack" -> if (track != null) {
-                playbackRequest?.cancel()
-                playbackRequest = scope.launch {
-                    val message = try {
-                        withContext(Dispatchers.IO) { requestHistoryPlayback(context, track.title, track.artist) }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: SecurityException) {
-                        "Allow notification access to control YouTube Music."
-                    } catch (_: RuntimeException) {
-                        "YouTube Music is unavailable."
-                    }
-                    if (message != null) Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                }
-            }
+            "requestTrack" -> if (track != null) videoTrack = arrayOf(track.title, track.artist)
             "update" -> if (presentUpdate(updateManager.state.value).action == UpdateAction.CHECK)
                 updateManager.checkForUpdate()
             "updateAction" -> when (presentUpdate(updateManager.state.value).action) {
@@ -313,6 +299,9 @@ internal fun MidnightScreen(viewModel: MainViewModel, updateManager: AppUpdateMa
             view.destroy()
         },
     )
+    videoTrack?.let { track ->
+        VideoPlayerDialog(track[0], track[1], state.isDarkTheme) { videoTrack = null }
+    }
     val web = attached ?: return
     LifecycleResumeEffect(web) {
         web.onResume()

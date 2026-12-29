@@ -867,6 +867,14 @@ class MusicTrackerEngine private constructor(
                 }.orEmpty()
             }
 
+            if (pkg == "com.google.android.apps.youtube.music" && !rawTitle.isNullOrBlank()) {
+                val videoId = VideoLinks.parse(metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID))
+                    ?: VideoLinks.parse(metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI))
+                val credit = cleanArtistName(artist)
+                if (!isPlaceholderArtist(credit) && !isPlaceholderTitle(title)) {
+                    VideoLinks.save(context, credit, title, videoId, chosen = false)
+                }
+            }
             val controllerIsPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
             if (!_uiState.value.isActivelyPlaying && !controllerIsPlaying) {
                 if (isPlaceholderTitle(title)) return
