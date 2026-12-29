@@ -235,9 +235,18 @@ internal fun sceneAccent(): Color? {
 internal fun rememberScenes(track: TrackerUiState): SceneSelection {
     val context = LocalContext.current.applicationContext
     val prefs = remember { context.getSharedPreferences("midnight", Context.MODE_PRIVATE) }
-    val catalog by produceState(cachedScenes.orEmpty()) {
+    val manager = (context as? com.example.YTTrackerApplication)?.uiBundleManager
+    val version = manager?.state?.value?.activeUiVersion
+    val catalog by produceState(cachedScenes?.takeIf { cachedScenesBundleVersion == version }.orEmpty(), version) {
         if (value.isEmpty()) {
-            value = withContext(Dispatchers.IO) { loadScenes(context) }
+            value = withContext(Dispatchers.IO) {
+                try {
+                    loadScenes(context)
+                } catch (error: Exception) {
+                    if (version == null || manager?.rollbackFailedBundle(version) != true) throw error
+                    loadScenes(context)
+                }
+            }
         }
     }
     val key = remember(track.artist, track.trackTitle) { ArtworkResolver.getCacheKey(track.artist, track.trackTitle) }

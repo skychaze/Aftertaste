@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import android.util.Base64
@@ -240,6 +242,46 @@ internal fun MidnightScreen(
     updateManager: AppUpdateManager,
     uiBundleManager: UiBundleManager,
 ) {
+    val bundle by uiBundleManager.state.collectAsStateWithLifecycle()
+    val feedback by uiBundleManager.feedback.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, bundle.stagedUiVersion, bundle.awaitingConfirmation) {
+        if (bundle.stagedUiVersion != null && !bundle.awaitingConfirmation) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                withContext(Dispatchers.IO) { uiBundleManager.activateStaged() }
+            }
+        }
+    }
+    LaunchedEffect(lifecycle, bundle.activeUiVersion, bundle.awaitingConfirmation) {
+        if (bundle.awaitingConfirmation) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay(UI_BOOT_TIMEOUT_MS)
+                withContext(Dispatchers.IO) { uiBundleManager.rollbackFailedBundle(bundle.activeUiVersion) }
+            }
+        }
+    }
+    LaunchedEffect(lifecycle, uiBundleManager) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            uiBundleManager.notifications.collect {
+                Toast.makeText(context, it, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    key(bundle.activeUiVersion) {
+        MidnightPage(viewModel, updateManager, uiBundleManager, bundle.activeUiVersion, feedback.text)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun MidnightPage(
+    viewModel: MainViewModel,
+    updateManager: AppUpdateManager,
+    uiBundleManager: UiBundleManager,
+    pageVersion: Int?,
+    message: String,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by viewModel.analyticsState.collectAsStateWithLifecycle()
@@ -263,7 +305,7 @@ internal fun MidnightScreen(
         val n = arg.toIntOrNull() ?: -1
         val track = client.tracks[arg.substringBefore(':')]
         when (action) {
-            "uiReady" -> uiBundleManager.confirmActiveBundleBooted()
+            "uiReady" -> scope.launch(Dispatchers.IO) { uiBundleManager.confirmActiveBundleBooted(pageVersion) }
             "overlay" -> overlay = arg == "true"
             "tab" -> TrackerTab.entries.getOrNull(n)?.let(viewModel::selectTab)
             "theme" -> viewModel.toggleTheme()
@@ -339,15 +381,6 @@ internal fun MidnightScreen(
         VideoPlayerDialog(track[0], track[1], state.isDarkTheme) { videoTrack = null }
     }
     val web = attached ?: return
-    LaunchedEffect(web, uiBundleState.activeUiVersion, uiBundleState.awaitingConfirmation) {
-        if (uiBundleState.activeUiVersion != null && uiBundleState.awaitingConfirmation) {
-            delay(UI_BOOT_TIMEOUT_MS)
-            if (uiBundleManager.state.value.awaitingConfirmation && uiBundleManager.rollbackFailedBundle()) {
-                invalidateSceneCatalogCache()
-                web.loadUrl(ORIGIN)
-            }
-        }
-    }
     LifecycleResumeEffect(web) {
         web.onResume()
         onPauseOrDispose { web.onPause() }
@@ -370,14 +403,14 @@ internal fun MidnightScreen(
             web.dispatchScript("clock(${t.trackPositionMs},${t.todayTotalSeconds},$elapsed)")
         }
         val status by updateManager.state.collectAsStateWithLifecycle()
-        LaunchedEffect(web, pageGeneration, status, uiBundleState) {
+        LaunchedEffect(web, pageGeneration, status, uiBundleState, message) {
             val display = presentUpdate(status)
             val uiSuffix = buildString {
                 uiBundleState.activeUiVersion?.let { append(" • UI #$it") }
-                uiBundleState.stagedUiVersion?.let { append(" (UI #$it next launch)") }
+                uiBundleState.stagedUiVersion?.let { append(" (applying UI #$it)") }
             }
             val sheet = JSONObject().apply {
-                put("status", display.status)
+                put("status", listOf("App: ${display.status}", message).filter { it.isNotBlank() }.joinToString(" • "))
                 put("action", display.actionLabel)
                 put("installed", "Installed v${status.installed.versionName} (${status.installed.versionCode})$uiSuffix")
                 put("notes", status.release?.releaseNotes)

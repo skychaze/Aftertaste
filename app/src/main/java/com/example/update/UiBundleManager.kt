@@ -16,6 +16,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -23,6 +25,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+private const val CHECKING = "Checking for UI updates…"
+data class UiUpdateFeedback(val text: String = "", val notifyUser: Boolean = false)
 
 data class UiBundleState(
     val activeUiVersion: Int? = null,
@@ -84,6 +89,27 @@ class UiBundleManager internal constructor(
     }
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher + exceptionHandler)
 
+    private val _message = MutableStateFlow(UiUpdateFeedback())
+    val feedback = _message.asStateFlow()
+
+    private val notices = Channel<String>(Channel.BUFFERED)
+    val notifications = notices.receiveAsFlow()
+    private val manualPending = AtomicBoolean(false)
+
+    private fun report(text: String, notifyUser: Boolean = false) {
+        _message.value = UiUpdateFeedback(text, notifyUser)
+        if (notifyUser) notices.trySend(text)
+    }
+
+    internal fun activateStaged() = synchronized(launchLock) {
+        if (state.value.stagedUiVersion != null && !state.value.awaitingConfirmation) {
+            prepareForLaunch()
+            if (!state.value.awaitingConfirmation) {
+                report("UI activation failed. Try again.", true)
+            }
+        }
+    }
+
     private val launchLock = Any()
     private val checkMutex = Mutex()
     private val checkInProgress = AtomicBoolean(false)
@@ -122,8 +148,9 @@ class UiBundleManager internal constructor(
         var unconfirmed = prefs.getInt(KEY_UNCONFIRMED_VERSION, 0)
         var attempts = prefs.getInt(KEY_BOOT_ATTEMPTS, 0)
         if (activeVersion > 0 && unconfirmed == activeVersion && attempts >= MAX_UNCONFIRMED_BOOTS) {
+            report("UI update failed to load. Restored the built-in interface.", true)
             Log.w(UI_OTA_TAG, "Rolling back unconfirmed UI bundle v$activeVersion after $attempts failed boots")
-            prefs.edit(commit = true) { putInt(KEY_FAILED_VERSION, activeVersion) }
+            prefs.edit(commit = true) { putInt(KEY_FAILED_VERSION, activeVersion); remove(KEY_MANIFEST_ETAG) }
             clearActiveLocked()
             activeVersion = 0
             unconfirmed = 0
@@ -166,6 +193,7 @@ class UiBundleManager internal constructor(
                 bootCountedInProcess = true
             } else {
                 clearStagedLocked()
+                report("Staged UI discarded. Using the installed interface.")
             }
         } else if (activeVersion > 0 && unconfirmed == activeVersion && !bootCountedInProcess) {
             attempts += 1
@@ -217,10 +245,11 @@ class UiBundleManager internal constructor(
     }
 
     /** Marks the active OTA bundle healthy once MidnightScreen confirms JS booted cleanly. */
-    fun confirmActiveBundleBooted() = synchronized(launchLock) {
+    fun confirmActiveBundleBooted(expected: Int? = state.value.activeUiVersion) = synchronized(launchLock) {
         val activeVersion = prefs.getInt(KEY_ACTIVE_VERSION, 0)
         val unconfirmed = prefs.getInt(KEY_UNCONFIRMED_VERSION, 0)
-        if (activeVersion > 0 && unconfirmed == activeVersion) {
+        if (activeVersion > 0 && activeVersion == expected && unconfirmed == activeVersion) {
+            report("UI #$activeVersion applied", true)
             prefs.edit(commit = true) {
                 remove(KEY_UNCONFIRMED_VERSION)
                 putInt(KEY_BOOT_ATTEMPTS, 0)
@@ -234,13 +263,14 @@ class UiBundleManager internal constructor(
      * WebView render crash) to built-in APK assets and blocklists that uiVersion.
      * Returns true if an active OTA bundle was rolled back.
      */
-    fun rollbackFailedBundle(): Boolean = synchronized(launchLock) {
+    fun rollbackFailedBundle(expected: Int? = state.value.activeUiVersion): Boolean = synchronized(launchLock) {
         val activeVersion = prefs.getInt(KEY_ACTIVE_VERSION, 0)
-        if (activeVersion <= 0) return false
+        if (activeVersion <= 0 || activeVersion != expected || !state.value.awaitingConfirmation) return false
         Log.w(UI_OTA_TAG, "Rolling back failed UI bundle v$activeVersion to built-in APK assets")
-        prefs.edit(commit = true) { putInt(KEY_FAILED_VERSION, activeVersion) }
+        prefs.edit(commit = true) { putInt(KEY_FAILED_VERSION, activeVersion); remove(KEY_MANIFEST_ETAG) }
         clearActiveLocked()
         activeDir = null
+        report("UI update failed to load. Restored the built-in interface.", true)
         runCatching { bundleDir(activeVersion).deleteRecursively() }
         publishStateLocked()
         true
@@ -248,11 +278,12 @@ class UiBundleManager internal constructor(
 
     /**
      * Silently checks the signed OTA UI manifest in the background and stages any newer
-     * compatible bundle for the next app open. Never interrupts the current UI session.
+     * compatible bundle for the visible screen or the next launch.
      */
     fun checkInBackground(force: Boolean = false, now: Long = System.currentTimeMillis()): Job =
         scope.launch {
-            if (!checkInProgress.compareAndSet(false, true)) return@launch
+            val pending = if (force) manualPending else checkInProgress
+            if (!pending.compareAndSet(false, true)) return@launch
             try {
                 checkMutex.withLock {
                     if (!force) {
@@ -266,10 +297,17 @@ class UiBundleManager internal constructor(
                         }
                     }
                     prefs.edit { putLong(KEY_LAST_ATTEMPTED_AT, now) }
-                    fetchAndStageLocked(force = force, now = now)
+                    report(CHECKING)
+                    try {
+                        fetchAndStageLocked(force = force, now = now)
+                    } finally {
+                        if (_message.value.text == CHECKING) {
+                            report("UI check failed. Check your connection and retry.")
+                        }
+                    }
                 }
             } finally {
-                checkInProgress.set(false)
+                pending.set(false)
             }
         }
 
@@ -309,18 +347,22 @@ class UiBundleManager internal constructor(
         }
 
         val manifest = UiOtaVerifier.parseManifest(manifestBody) ?: run {
+            report("Invalid UI update manifest.")
             Log.w(UI_OTA_TAG, "Ignoring malformed UI OTA manifest")
             return
         }
         if (!UiOtaVerifier.isTrustedBundleUrl(manifest.bundleUrl, allowLoopbackForTest)) {
+            report("UI update failed verification.")
             Log.w(UI_OTA_TAG, "Rejecting untrusted UI OTA bundle URL")
             return
         }
         if (!UiOtaVerifier.verifySignature(manifest, publicKeySpkiB64)) {
+            report("UI update failed verification.")
             Log.w(UI_OTA_TAG, "Rejecting UI OTA manifest with invalid signature")
             return
         }
         if (!UiOtaVerifier.isCompatible(manifest, installedVersionCode, bridgeVersion)) {
+            report("No compatible UI update for this APK.")
             markCleanCheck(now, responseEtag)
             return
         }
@@ -329,13 +371,19 @@ class UiBundleManager internal constructor(
             maxOf(prefs.getInt(KEY_ACTIVE_VERSION, 0), prefs.getInt(KEY_STAGED_VERSION, 0))
         }
         val failedVersion = prefs.getInt(KEY_FAILED_VERSION, 0)
-        if (manifest.uiVersion <= currentHighest || manifest.uiVersion == failedVersion) {
+        if (manifest.uiVersion == failedVersion) {
+            report("UI update failed to load. Waiting for a newer version.")
+            return
+        }
+        if (manifest.uiVersion <= currentHighest) {
             markCleanCheck(now, responseEtag)
             return
         }
 
         if (downloadAndStageBundle(manifest)) {
             markCleanCheck(now, responseEtag)
+        } else {
+            report("UI download or verification failed. Try again.")
         }
     }
 
@@ -396,6 +444,7 @@ class UiBundleManager internal constructor(
                         manifest.uiVersion,
                     )
                 )
+                report("Applying UI update…")
                 publishStateLocked()
             }
             Log.i(UI_OTA_TAG, "Staged verified UI OTA bundle v${manifest.uiVersion} for next launch")
@@ -410,6 +459,7 @@ class UiBundleManager internal constructor(
     }
 
     private fun markCleanCheck(now: Long, etag: String?) {
+        if (_message.value.text == CHECKING) report("UI is up to date.")
         prefs.edit {
             putLong(KEY_LAST_CHECKED_AT, now)
             remove(KEY_LAST_ATTEMPTED_AT)
