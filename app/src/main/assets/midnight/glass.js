@@ -481,7 +481,7 @@ function seek() {
     area.nextElementSibling.firstChild.textContent = t;
   if (input.ariaValueText !== t) input.ariaValueText = t;
 }
-function renderOverlay() {
+function renderOverlay(refreshing = false) {
   const el = s.el;
   const current = el.querySelector(":scope>.story,:scope>.shade");
   if (!current) holdFocus = document.activeElement;
@@ -501,6 +501,7 @@ function renderOverlay() {
       child.inert = !child.matches(".story,.shade");
     if (s.detail != "story") {
       let sh = $(".sheet");
+      if (refreshing) sh.style.animation = "none";
       const syncGlass = refract(sh);
       function dragSheet(dy) {
         sh.style.transform = dy ? "translateY(" + dy + "px)" : "";
