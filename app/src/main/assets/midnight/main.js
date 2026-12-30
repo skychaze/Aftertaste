@@ -749,10 +749,8 @@ function taste() {
         head("Listening clock", sub("Peak · " + partNames[peak])) +
         bars(parts, ["AM", "Noon", "PM", "Late"], slot, "slot") +
         line(partNames[slot], "<b>" + parts[slot] + "%</b>", "row");
-    const un = known.indexOf("Unclassified");
-    if (un >= 0)
-      body += link(pct[un] + "% unclassified • Review songs", "genre" + un);
   }
+  if (!s.section) body += link("Unclassified • All history", "unclassified");
   return (
     hero(0, title("Your taste", choices(periods, s.scope, "scope")) + feature) +
     rail(["Genres", "Songs", "Artists"], s.section, "section") +
@@ -995,7 +993,9 @@ function setUpdateInfo(info) {
   }
 }
 function scanStatus() {
-  if (!model.scanning) return cta("Check genres again", "scan") +
+  if (!model.scanning) return (model.scanTotal && model.scanUpdated != null
+    ? sub("Last scan • " + model.scanUpdated + " classified out of " + model.scanTotal + " checked")
+    : "") + cta("Check genres again", "scan") +
     sub("Tap a song to set its genre manually.");
   return sub(model.scanTotal
     ? "Checking library • " + model.processed + " of " + model.scanTotal + " checked"
@@ -1105,7 +1105,7 @@ function sheet() {
   if (d === "genre") {
     h = nameFor(s.genre);
     body =
-      sub(
+      sub(h === "Unclassified" ? "All history" :
         (pct[known.indexOf(h)] || 0) +
           "% of listening time • " +
           periods[s.scope],
@@ -1355,10 +1355,11 @@ function act(s, g) {
     case "scope":
       s.slot = null;
       return send(a, n);
+    case "unclassified":
     case "genre":
-      s.genre = model.slices[n][0];
-      send(a, s.genre);
-      return show(a);
+      s.genre = a === "unclassified" ? "Other" : model.slices[n][0];
+      send("genre", s.genre);
+      return show("genre");
     case "artist":
       s.artist = model.artists[n][0];
       return show(a);

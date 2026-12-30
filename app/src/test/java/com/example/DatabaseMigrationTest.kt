@@ -27,10 +27,10 @@ class DatabaseMigrationTest {
                     AppDatabase.MIGRATION_1_3, AppDatabase.MIGRATION_2_3,
                     AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5,
                     AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7,
-                    AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10
+                    AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11
                 ).allowMainThreadQueries().build()
             try {
-                assertEquals(10, migrated.openHelper.readableDatabase.version)
+                assertEquals(11, migrated.openHelper.readableDatabase.version)
                 assertEquals(2220L, migrated.musicTrackerDao().getDailyStatSync("2026-09-17")?.totalPlayTimeSeconds)
                 val session = migrated.musicTrackerDao().getAllSessionsSync().single()
                 assertEquals(7L, session.id)
@@ -66,7 +66,7 @@ class DatabaseMigrationTest {
             }
         }
         val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_9_10).allowMainThreadQueries().build()
+            .addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11).allowMainThreadQueries().build()
         try {
             val rows = db.musicTrackerDao().getAllSessionsSync().sortedBy { it.id }
             assertEquals(listOf("Soul", "Rock", "Rock", "Pop"), rows.map { it.genre })
@@ -117,11 +117,11 @@ class DatabaseMigrationTest {
         createDatabase(context, name, 5)
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10)
+            .addMigrations(AppDatabase.MIGRATION_5_6, AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(10, migrated.openHelper.readableDatabase.version)
+            assertEquals(11, migrated.openHelper.readableDatabase.version)
             val daily = migrated.musicTrackerDao().getDailyStatSync("2026-09-17")
             assertEquals(2220L, daily?.totalPlayTimeSeconds)
             assertEquals(13, daily?.sessionCount)
@@ -153,11 +153,11 @@ class DatabaseMigrationTest {
         createDatabase(context, name, 6)
 
         val migrated = Room.databaseBuilder(context, AppDatabase::class.java, name)
-            .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10)
+            .addMigrations(AppDatabase.MIGRATION_6_7, AppDatabase.MIGRATION_7_8, AppDatabase.MIGRATION_8_9, AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
             .allowMainThreadQueries()
             .build()
         try {
-            assertEquals(10, migrated.openHelper.readableDatabase.version)
+            assertEquals(11, migrated.openHelper.readableDatabase.version)
             val daily = migrated.musicTrackerDao().getDailyStatSync("2026-09-17")
             assertEquals(2220L, daily?.totalPlayTimeSeconds)
             val session = migrated.musicTrackerDao().getAllSessionsSync().single()

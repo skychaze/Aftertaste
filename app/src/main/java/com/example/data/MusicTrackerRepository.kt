@@ -28,7 +28,9 @@ data class YearlySummary(
     val peakMonthSeconds: Long
 )
 
-class MusicTrackerRepository(private val dao: MusicTrackerDao, private val database: AppDatabase? = null) {
+class MusicTrackerRepository(private val dao: MusicTrackerDao, private val database: AppDatabase? = null,
+    private val onNewUnclassified: (() -> Unit)? = null
+) {
 
     private suspend fun <T> runInTransaction(block: suspend () -> T): T =
         if (database != null) database.withTransaction { block() } else block()
@@ -41,8 +43,15 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         }
     }
 
-    suspend fun getUnclassifiedTracksSync(offset: Int = 0): List<UnclassifiedTrackRow> =
-        dao.getUnclassifiedTracksSync(offset)
+    suspend fun getUnclassifiedTracksSync(manual: Boolean = false, job: String = ""): List<UnclassifiedTrackRow> =
+        dao.getUnclassifiedTracksSync(manual, job)
+
+    suspend fun recordAttempt(key: String, job: String, classified: Boolean = false) =
+        dao.recordAttempt(GenreAttempt(key, job, classified))
+
+    suspend fun hasPendingScan() = dao.hasPendingScan(false, "")
+
+    suspend fun scanCounts(job: String) = dao.scanCounts(job)
 
     suspend fun hasAutomaticGenre(key: String, genre: String): Boolean = dao.hasAutomaticGenre(key, genre)
 
@@ -280,11 +289,16 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         dailyDurations: String?,
         closeSession: Boolean = false
     ) {
-        runInTransaction {
+        val queue = runInTransaction {
             val existing = dao.getSessionById(sessionId)
             val mergedDailyDurations = mergeDailyDurationsMonotonically(existing?.dailyDurations, dailyDurations)
             dao.updateSession(sessionId, endTime, durationSeconds, mergedDailyDurations, closeSession)
+            onNewUnclassified != null && existing != null && existing.durationSeconds < 5 &&
+                durationSeconds >= 5 && existing.trackKey != null &&
+                (existing.genre.isNullOrBlank() || existing.genre.equals("Other", true)) &&
+                !dao.attempted(existing.trackKey) && dao.getResolvedGenre(existing.trackKey)?.source != "manual"
         }
+        if (queue) onNewUnclassified?.invoke()
     }
 
     private fun mergeDailyDurationsMonotonically(existingRaw: String?, incomingRaw: String?): String? {
@@ -464,6 +478,7 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
                 dao.clearDailyStats()
                 dao.clearSessions()
                 dao.clearResolvedGenres()
+                dao.clearAttempts()
                 dao.clearLikedTracks()
             }
             ArtworkResolver.clearMemoryCache()

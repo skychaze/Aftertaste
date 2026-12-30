@@ -202,6 +202,7 @@ private fun AnalyticsUiState.page(selection: SceneSelection, journal: List<Journ
                 put("scanning", genreBackfill.isRunning)
                 put("processed", genreBackfill.processed)
                 put("scanTotal", genreBackfill.total)
+                put("scanUpdated", genreBackfill.lastUpdatedCount)
                 put("total", genreAnalytics.totalSeconds)
                 put("count", genreAnalytics.totalTracksTracked)
                 put("slices", JSONArray(genreAnalytics.genres.map { JSONArray(listOf(it.genreName,it.percentage)) }))

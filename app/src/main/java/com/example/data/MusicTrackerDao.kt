@@ -32,11 +32,36 @@ data class ArtistAggregateRow(
     val trackCount: Int
 )
 
+@androidx.room.Entity(tableName = "genre_attempts")
+data class GenreAttempt(@androidx.room.PrimaryKey val trackKey: String, val job: String, val classified: Boolean)
+
+data class ScanCounts(val checked: Int, val updated: Int)
+
 data class UnclassifiedTrackRow(
+    val trackKey: String,
     val title: String,
     val artist: String,
     val album: String?
 )
+
+private const val SCAN_FILTER = """
+        FROM playback_sessions
+        WHERE (genre IS NULL OR TRIM(genre) = '' OR LOWER(TRIM(genre)) = 'other')
+          AND trackKey IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM genre_attempts AS a
+                          WHERE a.trackKey = playback_sessions.trackKey AND (:manual = 0 OR a.job = :job))
+          AND NOT EXISTS (SELECT 1 FROM resolved_genres AS r
+                          WHERE r.trackKey = playback_sessions.trackKey AND r.source = 'manual')
+          AND durationSeconds >= 5
+          AND title IS NOT NULL AND TRIM(title) != ''
+          AND LOWER(TRIM(title)) NOT IN (
+              'no music playing', 'youtube music', 'music track', 'waiting for youtube music',
+              'background audio active', 'background music playing', 'media player',
+              'youtube music track', 'syncing track info...', 'detecting...',
+              'detecting track...', 'unknown track'
+          )
+          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
+"""
 
 @Dao
 interface MusicTrackerDao {
@@ -399,26 +424,30 @@ interface MusicTrackerDao {
 
     @Query(
         """
-        SELECT COALESCE(title, '') AS title,
+        SELECT trackKey, COALESCE(title, '') AS title,
                COALESCE(NULLIF(TRIM(artist), ''), '') AS artist,
                MAX(album) AS album
-        FROM playback_sessions
-        WHERE (genre IS NULL OR TRIM(genre) = '' OR LOWER(TRIM(genre)) = 'other')
-          AND durationSeconds >= 5
-          AND title IS NOT NULL AND TRIM(title) != ''
-          AND LOWER(TRIM(title)) NOT IN (
-              'no music playing', 'youtube music', 'music track', 'waiting for youtube music',
-              'background audio active', 'background music playing', 'media player',
-              'youtube music track', 'syncing track info...', 'detecting...',
-              'detecting track...', 'unknown track'
-          )
-          AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
-        GROUP BY LOWER(TRIM(title)), LOWER(COALESCE(NULLIF(TRIM(artist), ''), ''))
-        ORDER BY MAX(startTime) DESC, LOWER(TRIM(title)), LOWER(TRIM(artist))
-        LIMIT 80 OFFSET :offset
+        """ + SCAN_FILTER + """
+        GROUP BY trackKey
+        ORDER BY MAX(startTime) DESC, trackKey
         """
     )
-    suspend fun getUnclassifiedTracksSync(offset: Int = 0): List<UnclassifiedTrackRow>
+    suspend fun getUnclassifiedTracksSync(manual: Boolean, job: String): List<UnclassifiedTrackRow>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun recordAttempt(attempt: GenreAttempt)
+
+    @Query("SELECT EXISTS(SELECT 1 " + SCAN_FILTER + ")")
+    suspend fun hasPendingScan(manual: Boolean, job: String): Boolean
+
+    @Query("SELECT COUNT(*) AS checked, COALESCE(SUM(classified), 0) AS updated FROM genre_attempts WHERE job = :job")
+    suspend fun scanCounts(job: String): ScanCounts
+
+    @Query("DELETE FROM genre_attempts")
+    suspend fun clearAttempts()
+
+    @Query("SELECT EXISTS(SELECT 1 FROM genre_attempts WHERE trackKey = :key)")
+    suspend fun attempted(key: String): Boolean
 
     // Each distinct song votes once, regardless of repeat plays.
     @Query("""

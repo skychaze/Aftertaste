@@ -31,6 +31,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class GenreResolutionTest {
+    @Test fun artistShortcutRequiresFreshReliableEvidence() {
+        val now = 4_000_000_000L
+        val cached = ResolvedGenreEntity("artist", "Jazz", 0.72, "v3_artist_cache_itunes", now)
+        assertTrue(MusicGenreResolver.isReliableArtistCache(cached, now))
+        assertTrue(!MusicGenreResolver.isReliableArtistCache(cached.copy(confidence = 0.3), now))
+        assertTrue(!MusicGenreResolver.isReliableArtistCache(cached.copy(resolvedAt = 0L), now))
+        assertTrue(!MusicGenreResolver.isReliableArtistCache(cached.copy(genre = "Other"), now))
+        assertTrue(!MusicGenreResolver.isCacheableArtist("Various Artists"))
+    }
+
+    @Test fun artistConsensusIgnoresUnrelatedSearchResults() {
+        val json = JSONObject("""{"results":[
+          {"artistName":"Adele","primaryGenreName":"Pop"},
+          {"artistName":"Adele","primaryGenreName":"Pop"},
+          {"artistName":"Miles Davis","primaryGenreName":"Jazz"}
+        ]}""")
+        assertEquals("Pop", MusicGenreResolver.parseItunesArtistConsensus(json, "Adele"))
+        assertNull(MusicGenreResolver.parseItunesArtistConsensus(json, "Miles Davis"))
+    }
+
     @Test fun historyRequiresDistinctSongsAndStrongAgreement() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
             AppDatabase::class.java).allowMainThreadQueries().build()
@@ -383,7 +403,7 @@ class GenreResolutionTest {
         assertEquals("K-Pop", GenreClassifier.classify("NewJeans", "Super Shy", ""))
     }
 
-    @Test fun genreScanCanReachSongsBeyondTheFirstBatch() = runBlocking {
+    @Test fun genreScanUsesAllHistoryAndOnlyQueuesNewKeysAfterCompletion() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         try {
@@ -396,11 +416,28 @@ class GenreResolutionTest {
                 repo.updateSession(id, 10_000L, 60L, null, true)
             }
             val first = repo.getUnclassifiedTracksSync()
-            assertEquals(80, first.size)
-            val oldest = repo.getUnclassifiedTracksSync(first.size).single()
-            assertEquals(81, (first + oldest).map { it.title }.distinct().size)
-            repo.updateUnclassifiedSessionsForTrack("Artist", first.first().title, "Pop")
-            assertEquals(oldest, repo.getUnclassifiedTracksSync(first.size - 1).single())
+            assertEquals(81, first.size)
+            assertTrue(repo.hasPendingScan())
+            first.forEach { repo.recordAttempt(it.trackKey, "initial") }
+            assertEquals(81, repo.scanCounts("initial").checked)
+            assertTrue(!repo.hasPendingScan())
+            assertTrue(repo.getUnclassifiedTracksSync().isEmpty())
+            assertEquals(81, repo.getUnclassifiedTracksSync(true, "manual").size)
+            assertTrue(repo.getUnclassifiedTracksSync(true, "initial").isEmpty())
+            var queued = 0
+            val tracker = MusicTrackerRepository(db.musicTrackerDao(), db) { queued++ }
+            for (title in listOf("Song 0", "New Song")) {
+                val id = tracker.startSession("2026-12-01", 2026, 12, title, "Artist", null, "Other", null, "music")
+                tracker.updateSession(id, 10_000L, 6L, null)
+                tracker.updateSession(id, 15_000L, 11L, null, true)
+            }
+            assertEquals(1, queued)
+            assertEquals("New Song", repo.getUnclassifiedTracksSync().single().title)
+            val history = repo.getTopTracksForGenre("0001-01-01", "9999-12-31", "Other", Int.MAX_VALUE)
+            assertEquals(82, history.first().size)
+            repo.updateUnclassifiedSessionsForTrack("Artist", "New Song", "Pop")
+            assertTrue(repo.getUnclassifiedTracksSync().isEmpty())
+            assertEquals(81, history.first().size)
         } finally {
             db.close()
         }
@@ -419,7 +456,7 @@ class GenreResolutionTest {
             repo.setManualGenre("Artist B", "Song B", "Other")
 
             val unclassified = repo.getUnclassifiedTracksSync()
-            assertEquals(2, unclassified.size)
+            assertEquals("Song A", unclassified.single().title)
             assertEquals(1, repo.updateUnclassifiedSessionsForTrack("Artist A", "Song A", "Pop"))
             assertEquals(0, repo.updateUnclassifiedSessionsForTrack("Artist B", "Song B", "Pop"))
             assertEquals("Pop", dao.getSessionById(s1)?.genre)
