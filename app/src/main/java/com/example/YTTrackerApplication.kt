@@ -8,6 +8,7 @@ import coil.memory.MemoryCache
 import com.example.data.AppDatabase
 import com.example.data.MusicTrackerRepository
 import com.example.tracker.MusicTrackerEngine
+import com.example.tracker.GenreScanWorker
 import com.example.update.AppUpdateManager
 import com.example.update.UiBundleManager
 
@@ -32,7 +33,9 @@ class YTTrackerApplication : Application(), ImageLoaderFactory {
         super.onCreate()
         instance = this
         database = AppDatabase.getInstance(this)
-        repository = MusicTrackerRepository(database.musicTrackerDao(), database)
+        repository = MusicTrackerRepository(database.musicTrackerDao(), database) {
+            GenreScanWorker.enqueue(this)
+        }
         trackerEngine = MusicTrackerEngine.getInstance(this, repository)
         updateManager = AppUpdateManager(this)
         updateManager.onAppStart()

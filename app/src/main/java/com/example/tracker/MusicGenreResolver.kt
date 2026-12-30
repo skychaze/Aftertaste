@@ -103,7 +103,8 @@ object MusicGenreResolver {
         title: String?,
         album: String?,
         context: Context? = null,
-        metadataGenre: String? = null
+        metadataGenre: String? = null,
+        retryUnknown: Boolean = false
     ): String = withContext(Dispatchers.IO) {
         val key = GenreTags.trackKey(artist, title) ?: return@withContext "Other"
         withKeyLock(key) {
@@ -111,7 +112,8 @@ object MusicGenreResolver {
             dao?.getResolvedGenre(key)?.let { cached ->
                 val ttl = cacheTtlMs(cached.source)
                 if (cached.source == "manual" ||
-                    (cached.source != "v3_unknown" && cached.source.startsWith(SOURCE_VERSION) && System.currentTimeMillis() - cached.resolvedAt < ttl)
+                    (!(retryUnknown && cached.genre.equals("Other", true)) &&
+                        cached.source != "v3_unknown" && cached.source.startsWith(SOURCE_VERSION) && System.currentTimeMillis() - cached.resolvedAt < ttl)
                 ) return@withKeyLock cached.genre
             }
 
@@ -177,37 +179,31 @@ object MusicGenreResolver {
     suspend fun backfillUnclassifiedGenres(
         context: Context,
         repository: MusicTrackerRepository,
+        jobId: String,
+        retryUnknown: Boolean,
         onProgress: suspend (processed: Int, total: Int) -> Unit = { _, _ -> }
-    ): Int = withContext(Dispatchers.IO) {
-        val prefs = context.getSharedPreferences("genre-scan", Context.MODE_PRIVATE)
-        var offset = prefs.getInt("offset", 0)
-        val unclassified = repository.getUnclassifiedTracksSync(offset).ifEmpty {
-            if (offset == 0) return@ifEmpty emptyList()
-            offset = 0
-            prefs.edit().remove("offset").apply()
-            repository.getUnclassifiedTracksSync()
-        }
-        if (unclassified.isEmpty()) {
-            onProgress(0, 0)
-            return@withContext 0
-        }
-        val updated = mutableSetOf<String>()
-        onProgress(0, unclassified.size)
-        unclassified.forEachIndexed { index, row ->
-            val resolved = resolveGenre(row.artist, row.title, row.album, context)
-            if (resolved.isNotBlank() && !resolved.equals("Other", ignoreCase = true)) {
-                // A new lookup may already have updated the track in the cache transaction.
-                repository.updateUnclassifiedSessionsForTrack(row.artist, row.title, resolved)
-                val key = GenreTags.trackKey(row.artist, row.title)
-                if (key != null && repository.hasAutomaticGenre(key, resolved)) updated.add(key)
+    ): com.example.data.ScanCounts = withContext(Dispatchers.IO) {
+        var (checked, updated) = repository.scanCounts(jobId)
+        var rows = repository.getUnclassifiedTracksSync(retryUnknown, jobId)
+        while (rows.isNotEmpty()) {
+            val total = checked + rows.size
+            onProgress(checked, total)
+            for (row in rows) {
+                val resolved = resolveGenre(row.artist, row.title, row.album, context, retryUnknown = retryUnknown)
+                val classified = if (resolved.isNotBlank() && !resolved.equals("Other", ignoreCase = true)) {
+                    // A new lookup may already have updated the track in the cache transaction.
+                    repository.updateUnclassifiedSessionsForTrack(row.artist, row.title, resolved)
+                    repository.hasAutomaticGenre(row.trackKey, resolved)
+                } else false
+                repository.recordAttempt(row.trackKey, jobId, classified)
+                if (classified) updated++
+                checked++
+                onProgress(checked, total)
             }
-            // Classified rows disappear from the query. Advance only past unresolved rows.
-            if (resolved.isBlank() || resolved.equals("Other", true)) offset++
-            if (index == unclassified.lastIndex && unclassified.size < 80) offset = 0
-            prefs.edit().putInt("offset", offset).apply()
-            onProgress(index + 1, unclassified.size)
+            // Include songs that arrived while this unique worker was active.
+            rows = repository.getUnclassifiedTracksSync()
         }
-        updated.size
+        com.example.data.ScanCounts(checked, updated)
     }
 
     internal fun parseMetadataGenre(rawMetadataGenre: String?, title: String): String? {

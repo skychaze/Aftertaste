@@ -256,12 +256,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(GenreScanWorker.NAME)
                 .collect { jobs ->
-                    val job = jobs.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    val job = jobs.firstOrNull { !it.state.isFinished }
+                    val result = jobs.firstOrNull { it.state == WorkInfo.State.SUCCEEDED }?.outputData
+                    val checked = result?.getInt("checked", 0) ?: 0
                     val scan = GenreBackfillState(
-                        isRunning = job != null,
+                        isRunning = job?.state == WorkInfo.State.RUNNING,
                         processed = job?.progress?.getInt("processed", 0) ?: 0,
-                        total = job?.progress?.getInt("total", 0) ?: 0,
-                        lastUpdatedCount = jobs.firstOrNull()?.outputData?.getInt("updated", 0) ?: 0,
+                        total = job?.progress?.getInt("total", 0) ?: checked,
+                        lastUpdatedCount = result?.getInt("updated", 0) ?: 0,
                     )
                     _analyticsState.update { it.copy(genreBackfill = scan) }
                 }
@@ -562,6 +564,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val selectedTracks = _selectedGenre.flatMapLatest { genre ->
                     if (genre == null) {
                         flowOf(null to emptyList<UniqueTrackItem>())
+                    } else if (genre == "Other") {
+                        repository.getTopTracksForGenre("0001-01-01", "9999-12-31", genre, Int.MAX_VALUE)
+                            .map { rows -> genre to rows.map(::mapTrackAggregate) }
                     } else {
                         boundarySessions.flatMapLatest { sessions ->
                             val scopedSessions = validBoundarySessions(sessions, bounds)
@@ -1060,18 +1065,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _analyticsState.update { it.copy(isDarkTheme = next) }
     }
 
-    private var lastScan: Long? = null
-
     fun scanGenresOnOpen() {
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (lastScan?.let { now - it < 300_000 } == true) return
-        lastScan = now
-        GenreScanWorker.schedule(app)
-        reclassifyUnclassifiedGenres()
+        viewModelScope.launch { GenreScanWorker.onOpen(app) }
     }
 
     fun reclassifyUnclassifiedGenres() {
-        GenreScanWorker.enqueue(app)
+        GenreScanWorker.enqueue(app, manual = true)
     }
 
     private fun previousPeriodBounds(scope: GenreScope, current: DateBounds): DateBounds? {
