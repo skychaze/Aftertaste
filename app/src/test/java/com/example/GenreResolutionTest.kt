@@ -31,6 +31,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class GenreResolutionTest {
+    @Test fun artistShortcutRequiresFreshReliableEvidence() {
+        val now = 4_000_000_000L
+        val cached = ResolvedGenreEntity("artist", "Jazz", 0.72, "v3_artist_cache_itunes", now)
+        assertTrue(MusicGenreResolver.isReliableArtistCache(cached, now))
+        assertTrue(!MusicGenreResolver.isReliableArtistCache(cached.copy(confidence = 0.3), now))
+        assertTrue(!MusicGenreResolver.isReliableArtistCache(cached.copy(resolvedAt = 0L), now))
+        assertTrue(!MusicGenreResolver.isReliableArtistCache(cached.copy(genre = "Other"), now))
+        assertTrue(!MusicGenreResolver.isCacheableArtist("Various Artists"))
+    }
+
+    @Test fun artistConsensusIgnoresUnrelatedSearchResults() {
+        val json = JSONObject("""{"results":[
+          {"artistName":"Adele","primaryGenreName":"Pop"},
+          {"artistName":"Adele","primaryGenreName":"Pop"},
+          {"artistName":"Miles Davis","primaryGenreName":"Jazz"}
+        ]}""")
+        assertEquals("Pop", MusicGenreResolver.parseItunesArtistConsensus(json, "Adele"))
+        assertNull(MusicGenreResolver.parseItunesArtistConsensus(json, "Miles Davis"))
+    }
+
     @Test fun historyRequiresDistinctSongsAndStrongAgreement() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext<Context>(),
             AppDatabase::class.java).allowMainThreadQueries().build()
