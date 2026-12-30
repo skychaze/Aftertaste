@@ -117,6 +117,15 @@ function receive(data) {
     return;
   }
   deferred = null;
+  // A scan tick should leave the list, scroll momentum and glass layers intact.
+  const status = s.detail === "genre" && $(".sheet > .paper .genre-scan");
+  if (!changed && status && model && !s.dirty && !s.pending &&
+      JSON.stringify({ ...model, scanning: data.scanning, processed: data.processed,
+        scanTotal: data.scanTotal }) === JSON.stringify(data)) {
+    model = data;
+    status.innerHTML = scanStatus();
+    return;
+  }
   const appended = model?.more && data.query === model.query && data.rows?.length > model.rows?.length && data.rows[0]?.id === model.rows[0]?.id;
   const focused = document.activeElement?.type === "search";
   const query = focused ? document.activeElement.value : data.query;
@@ -247,7 +256,7 @@ function receive(data) {
     return;
   }
   const scroll = $(".sheet>.paper")?.scrollTop;
-  draw(!changed);
+  draw(!changed, !!s.detail);
   if (!uiReadySent) {
     uiReadySent = true;
     send("uiReady", "1");
@@ -980,10 +989,17 @@ function setUpdateInfo(info) {
     }
     const notesY = $(".updateBody .notes")?.scrollTop || 0;
     const y = $(".sheet > .paper")?.scrollTop || 0;
-    renderOverlay();
+    renderOverlay(true);
     $(".sheet > .paper").scrollTop = y;
     if ($(".updateBody .notes")) $(".updateBody .notes").scrollTop = notesY;
   }
+}
+function scanStatus() {
+  if (!model.scanning) return cta("Check genres again", "scan") +
+    sub("Tap a song to set its genre manually.");
+  return sub(model.scanTotal
+    ? "Checking library • " + model.processed + " of " + model.scanTotal + " checked"
+    : "Checking library…");
 }
 function sheet() {
   let d = s.detail,
@@ -1094,14 +1110,12 @@ function sheet() {
           "% of listening time • " +
           periods[s.scope],
       ) +
-      (model.selected === s.genre
-        ? s.songs.map((j) => song(s, j)).join("")
-        : sub("Loading…")) +
       (h === "Unclassified"
-        ? model.scanning
-          ? sub("Checking " + model.processed + " / " + model.scanTotal)
-          : cta("Auto-detect genres", "scan")
-        : "");
+        ? '<div class="genre-scan" role="status">' + scanStatus() + "</div>"
+        : "") +
+      (model.selected === s.genre
+        ? s.songs.map((j) => song(s, j)).join("") || sub("No songs left in this group.")
+        : sub("Loading…"));
   }
   if (d === "journal") {
     h = "Day journal";
@@ -1152,7 +1166,7 @@ function updateBadge(phase = updatePhase, percent = updatePercent) {
     button.innerHTML = '<svg width="22" height="22" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="none" stroke="#ffbf57" stroke-width="2" pathLength="100" stroke-dasharray="'+percent+' 100" transform="rotate(-90 12 12)"/></svg>';
   } else if (button.querySelector("circle[pathLength]")) button.innerHTML = ico("update",19);
 }
-function draw(keep = true) {
+function draw(keep = true, refreshing = false) {
   scrubbing=false;
   send("overlay",!!s.detail);
   let y = keep ? sc()?.scrollTop || 0 : s.offset[s.tab],
@@ -1195,7 +1209,7 @@ function draw(keep = true) {
   lens(s);
   updateBadge();
   s.pending = false;
-  if (s.detail) renderOverlay();
+  if (s.detail) renderOverlay(refreshing);
 }
 function show(detail) {
   if (s.detail) s.stack.push(s.detail);
