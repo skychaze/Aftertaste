@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.9](https://github.com/skychaze/Aftertaste/compare/v1.3.8...v1.3.9) (2026-12-30)
+
+
+### Bug Fixes
+
+* scan unclassified history once and queue only new songs ([#73](https://github.com/skychaze/Aftertaste/issues/73)) ([1591164](https://github.com/skychaze/Aftertaste/commit/1591164729fa885e5df02408f79b139d49e8e1ca))
+
 ## [1.3.8](https://github.com/skychaze/Aftertaste/compare/v1.3.7...v1.3.8) (2026-12-30)
 
 
