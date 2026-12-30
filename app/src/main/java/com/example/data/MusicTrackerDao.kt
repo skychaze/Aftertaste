@@ -414,11 +414,11 @@ interface MusicTrackerDao {
           )
           AND sourcePackage NOT IN ('com.google.android.youtube', 'com.google.android.apps.youtube.kids', 'com.google.android.apps.youtube.unplugged')
         GROUP BY LOWER(TRIM(title)), LOWER(COALESCE(NULLIF(TRIM(artist), ''), ''))
-        ORDER BY MAX(startTime) DESC
-        LIMIT 80
+        ORDER BY MAX(startTime) DESC, LOWER(TRIM(title)), LOWER(TRIM(artist))
+        LIMIT 80 OFFSET :offset
         """
     )
-    suspend fun getUnclassifiedTracksSync(): List<UnclassifiedTrackRow>
+    suspend fun getUnclassifiedTracksSync(offset: Int = 0): List<UnclassifiedTrackRow>
 
     // Each distinct song votes once, regardless of repeat plays.
     @Query("""

@@ -41,8 +41,8 @@ class MusicTrackerRepository(private val dao: MusicTrackerDao, private val datab
         }
     }
 
-    suspend fun getUnclassifiedTracksSync(): List<UnclassifiedTrackRow> =
-        dao.getUnclassifiedTracksSync()
+    suspend fun getUnclassifiedTracksSync(offset: Int = 0): List<UnclassifiedTrackRow> =
+        dao.getUnclassifiedTracksSync(offset)
 
     suspend fun hasAutomaticGenre(key: String, genre: String): Boolean = dao.hasAutomaticGenre(key, genre)
 

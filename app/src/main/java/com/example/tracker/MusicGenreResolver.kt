@@ -177,14 +177,22 @@ object MusicGenreResolver {
     suspend fun backfillUnclassifiedGenres(
         context: Context,
         repository: MusicTrackerRepository,
-        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> }
+        onProgress: suspend (processed: Int, total: Int) -> Unit = { _, _ -> }
     ): Int = withContext(Dispatchers.IO) {
-        val unclassified = repository.getUnclassifiedTracksSync()
+        val prefs = context.getSharedPreferences("genre-scan", Context.MODE_PRIVATE)
+        var offset = prefs.getInt("offset", 0)
+        val unclassified = repository.getUnclassifiedTracksSync(offset).ifEmpty {
+            if (offset == 0) return@ifEmpty emptyList()
+            offset = 0
+            prefs.edit().remove("offset").apply()
+            repository.getUnclassifiedTracksSync()
+        }
         if (unclassified.isEmpty()) {
             onProgress(0, 0)
             return@withContext 0
         }
         val updated = mutableSetOf<String>()
+        onProgress(0, unclassified.size)
         unclassified.forEachIndexed { index, row ->
             val resolved = resolveGenre(row.artist, row.title, row.album, context)
             if (resolved.isNotBlank() && !resolved.equals("Other", ignoreCase = true)) {
@@ -193,6 +201,10 @@ object MusicGenreResolver {
                 val key = GenreTags.trackKey(row.artist, row.title)
                 if (key != null && repository.hasAutomaticGenre(key, resolved)) updated.add(key)
             }
+            // Classified rows disappear from the query. Advance only past unresolved rows.
+            if (resolved.isBlank() || resolved.equals("Other", true)) offset++
+            if (index == unclassified.lastIndex && unclassified.size < 80) offset = 0
+            prefs.edit().putInt("offset", offset).apply()
             onProgress(index + 1, unclassified.size)
         }
         updated.size

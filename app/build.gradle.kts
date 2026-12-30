@@ -142,6 +142,7 @@ dependencies {
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)
   implementation(libs.kotlinx.coroutines.android)
+  implementation(libs.androidx.work.runtime)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.moshi.core)
   implementation(libs.okhttp)
