@@ -383,6 +383,29 @@ class GenreResolutionTest {
         assertEquals("K-Pop", GenreClassifier.classify("NewJeans", "Super Shy", ""))
     }
 
+    @Test fun genreScanCanReachSongsBeyondTheFirstBatch() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        try {
+            val repo = MusicTrackerRepository(db.musicTrackerDao(), db)
+            repeat(81) { index ->
+                val id = repo.startSession(
+                    "2026-10-05", 2026, 10, "Song $index", "Artist", null, "Other",
+                    null, "com.google.android.apps.youtube.music"
+                )
+                repo.updateSession(id, 10_000L, 60L, null, true)
+            }
+            val first = repo.getUnclassifiedTracksSync()
+            assertEquals(80, first.size)
+            val oldest = repo.getUnclassifiedTracksSync(first.size).single()
+            assertEquals(81, (first + oldest).map { it.title }.distinct().size)
+            repo.updateUnclassifiedSessionsForTrack("Artist", first.first().title, "Pop")
+            assertEquals(oldest, repo.getUnclassifiedTracksSync(first.size - 1).single())
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun backfillUpdatesOnlyUnclassifiedAndPreservesManual() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()

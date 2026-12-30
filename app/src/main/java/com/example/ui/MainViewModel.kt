@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.example.YTTrackerApplication
 import com.example.data.ArtistAggregateRow
 import com.example.data.DailyStatEntity
@@ -20,7 +22,7 @@ import com.example.data.PlaybackSessionEntity
 import com.example.data.TrackAggregateRow
 import com.example.tracker.ArtworkResolver
 import com.example.tracker.GenreClassifier
-import com.example.tracker.MusicGenreResolver
+import com.example.tracker.GenreScanWorker
 import com.example.tracker.PlaybackCommand
 import com.example.tracker.TrackerUiState
 import com.example.tracker.YouTubeHelper
@@ -224,7 +226,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     val analyticsState: StateFlow<AnalyticsUiState> = _analyticsState.asStateFlow()
     @Volatile private var isSeedingSampleData = false
-    @Volatile private var isBackfillingGenres = false
 
     private data class TodayTrackerSignal(
         val isActivelyPlaying: Boolean,
@@ -252,6 +253,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             .distinctUntilChanged()
 
     init {
+        viewModelScope.launch {
+            WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(GenreScanWorker.NAME)
+                .collect { jobs ->
+                    val job = jobs.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    val scan = GenreBackfillState(
+                        isRunning = job != null,
+                        processed = job?.progress?.getInt("processed", 0) ?: 0,
+                        total = job?.progress?.getInt("total", 0) ?: 0,
+                        lastUpdatedCount = jobs.firstOrNull()?.outputData?.getInt("updated", 0) ?: 0,
+                    )
+                    _analyticsState.update { it.copy(genreBackfill = scan) }
+                }
+        }
         viewModelScope.launch {
             while (true) {
                 delay(60_000L)
@@ -1052,47 +1066,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastScan?.let { now - it < 300_000 } == true) return
         lastScan = now
+        GenreScanWorker.schedule(app)
         reclassifyUnclassifiedGenres()
     }
 
     fun reclassifyUnclassifiedGenres() {
-        if (isBackfillingGenres) return
-        isBackfillingGenres = true
-        _analyticsState.update {
-            it.copy(genreBackfill = GenreBackfillState(isRunning = true))
-        }
-        viewModelScope.launch {
-            try {
-                val updated = MusicGenreResolver.backfillUnclassifiedGenres(
-                    context = getApplication(),
-                    repository = repository,
-                ) { processed, total ->
-                    _analyticsState.update {
-                        it.copy(
-                            genreBackfill = GenreBackfillState(
-                                isRunning = true,
-                                processed = processed,
-                                total = total,
-                            )
-                        )
-                    }
-                }
-                _analyticsState.update {
-                    it.copy(
-                        genreBackfill = GenreBackfillState(
-                            isRunning = false,
-                            lastUpdatedCount = updated,
-                        )
-                    )
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _analyticsState.update { it.copy(genreBackfill = GenreBackfillState()) }
-            } finally {
-                isBackfillingGenres = false
-            }
-        }
+        GenreScanWorker.enqueue(app)
     }
 
     private fun previousPeriodBounds(scope: GenreScope, current: DateBounds): DateBounds? {
