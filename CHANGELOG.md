@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.3.8](https://github.com/skychaze/Aftertaste/compare/v1.3.7...v1.3.8) (2026-12-30)
+
+
+### Bug Fixes
+
+* continue genre detection after closing the app ([#71](https://github.com/skychaze/Aftertaste/issues/71)) ([3ca8869](https://github.com/skychaze/Aftertaste/commit/3ca88690c70c85e2291a279fff5cb1a4b9630024))
+* keep open sheets steady and show genre progress above songs ([#70](https://github.com/skychaze/Aftertaste/issues/70)) ([44151ac](https://github.com/skychaze/Aftertaste/commit/44151ac62e1de1a09aade233c6cb7996f401887c))
+
 ## [1.3.7](https://github.com/skychaze/Aftertaste/compare/v1.3.6...v1.3.7) (2026-12-29)
 
 
