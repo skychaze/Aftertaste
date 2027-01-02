@@ -327,8 +327,10 @@ private fun MidnightPage(
                 UpdateAction.INSTALL -> updateManager.installUpdate()
                 null -> Unit
             }
-            "open" -> if (track == null) viewModel.launchYouTubeMusic(context)
-                else openTrackInYouTubeMusic(context, track.title, track.artist)
+            "open", "spotify" -> {
+                if (arg.isEmpty()) openMusic(context, action == "spotify")
+                else track?.let { openMusic(context, action == "spotify", it.title, it.artist) }
+            }
             "command" -> PlaybackCommand.entries.find { it.name == arg }?.let(viewModel::sendPlaybackCommand)
             "seek" -> arg.toLongOrNull()?.let { viewModel.seekTo(it.coerceIn(0L,state.trackerState.trackDurationMs.coerceAtLeast(0))) }
             "goal" -> if (n in 15..360) viewModel.setDailyGoalMinutes(n)

@@ -416,6 +416,19 @@ class MusicTrackerEngine private constructor(
         }
     }
 
+    private fun isSpotifyAd(pkg: String, title: String?, artist: String?, metadata: MediaMetadata? = null): Boolean {
+        if (pkg != YouTubeHelper.PACKAGE_SPOTIFY) return false
+        val mediaId = metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
+        return mediaId?.startsWith("spotify:ad:") == true ||
+            metadata?.getLong("android.media.metadata.ADVERTISEMENT") == 1L ||
+            ((artist.isNullOrBlank() || artist.equals("Spotify", ignoreCase = true)) &&
+                (title.equals("Advertisement", ignoreCase = true) || title.equals("Spotify", ignoreCase = true)))
+    }
+
+    private fun acceptsPlayer(pkg: String) =
+        YouTubeHelper.isSupportedPlayer(pkg) ||
+            (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(pkg))
+
     fun setFilterOnlyYouTubeMusic(onlyYt: Boolean) {
         _uiState.update { it.copy(filterOnlyYouTubeMusic = onlyYt) }
         scanActiveMediaSessions()
@@ -494,8 +507,7 @@ class MusicTrackerEngine private constructor(
                         for (sbn in activeNotifs) {
                             val pkg = sbn.packageName ?: ""
                             if (YouTubeHelper.isYouTubeVideoPackage(pkg)) continue
-                            if (YouTubeHelper.isYouTubeMusic(pkg) ||
-                                (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(pkg))) {
+                            if (acceptsPlayer(pkg)) {
                                 if (notifService.extractAndNotifyMedia(sbn)) {
                                     foundMediaNotif = true
                                     break
@@ -558,7 +570,7 @@ class MusicTrackerEngine private constructor(
             if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return@post
             if (YouTubeHelper.isYouTubeVideoNotification(pkg, title, artist, album)) return@post
             val isYtMusic = YouTubeHelper.isYouTubeMusic(pkg)
-            if (_uiState.value.filterOnlyYouTubeMusic && !isYtMusic) return@post
+            if (!acceptsPlayer(pkg) || isSpotifyAd(pkg, title, artist)) return@post
 
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
             if (audioManager?.isMusicActive != true) {
@@ -600,8 +612,7 @@ class MusicTrackerEngine private constructor(
         val pkg = controller.packageName
         if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return
         val isYt = YouTubeHelper.isYouTubeMusic(pkg)
-        val eligible = isYt || (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(pkg))
-        if (!eligible) return
+        if (!acceptsPlayer(pkg)) return
 
         val current = activeController
         if (current == null || current.sessionToken == controller.sessionToken) {
@@ -635,8 +646,7 @@ class MusicTrackerEngine private constructor(
 
         // Look for YouTube Music first, then other music apps if the filter allows
         val eligibleControllers = nonVideoControllers.filter { ctrl ->
-            YouTubeHelper.isYouTubeMusic(ctrl.packageName) ||
-                (!_uiState.value.filterOnlyYouTubeMusic && YouTubeHelper.isLikelyMusicPackage(ctrl.packageName))
+            acceptsPlayer(ctrl.packageName)
         }
         val targetController = eligibleControllers.firstOrNull { ctrl ->
             YouTubeHelper.isYouTubeMusic(ctrl.packageName) &&
@@ -731,7 +741,7 @@ class MusicTrackerEngine private constructor(
 
         val isYt = YouTubeHelper.isYouTubeMusic(pkg)
 
-        if (_uiState.value.filterOnlyYouTubeMusic && !isYt) {
+        if (!acceptsPlayer(pkg)) {
             if (_uiState.value.isActivelyPlaying) {
                 onPlaybackPausedOrStopped()
             }
@@ -746,6 +756,10 @@ class MusicTrackerEngine private constructor(
             val rawAlbum = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim() ?: ""
 
             // Guard against video metadata
+            if (isSpotifyAd(pkg, rawTitle, rawArtist, metadata)) {
+                onPlaybackPausedOrStopped()
+                return
+            }
             if (YouTubeHelper.isYouTubeVideoNotification(pkg, rawTitle, rawArtist, rawAlbum)) {
                 return
             }
@@ -850,12 +864,16 @@ class MusicTrackerEngine private constructor(
             if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return
 
             val isYt = YouTubeHelper.isYouTubeMusic(pkg)
-            if (_uiState.value.filterOnlyYouTubeMusic && !isYt) return
+            if (!acceptsPlayer(pkg)) return
 
             val rawTitle = metadata.getString(MediaMetadata.METADATA_KEY_TITLE)?.trim()
             val rawArtist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)?.trim()
             val rawAlbum = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM)?.trim() ?: ""
 
+            if (isSpotifyAd(pkg, rawTitle, rawArtist, metadata)) {
+                onPlaybackPausedOrStopped()
+                return
+            }
             if (YouTubeHelper.isYouTubeVideoNotification(pkg, rawTitle, rawArtist, rawAlbum)) {
                 return
             }
@@ -867,12 +885,13 @@ class MusicTrackerEngine private constructor(
                 }.orEmpty()
             }
 
+            if (pkg == YouTubeHelper.PACKAGE_SPOTIFY && !rawTitle.isNullOrBlank() && !rawArtist.isNullOrBlank()) {
+                TrackLinks.remember(context, pkg, rawTitle, cleanArtistName(rawArtist), metadata)
+            }
             if (pkg == "com.google.android.apps.youtube.music" && !rawTitle.isNullOrBlank()) {
-                val videoId = VideoLinks.parse(metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID))
-                    ?: VideoLinks.parse(metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI))
                 val credit = cleanArtistName(artist)
                 if (!isPlaceholderArtist(credit) && !isPlaceholderTitle(title)) {
-                    VideoLinks.save(context, credit, title, videoId, chosen = false)
+                    TrackLinks.remember(context, pkg, title, credit, metadata)
                 }
             }
             val controllerIsPlaying = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -1049,7 +1068,7 @@ class MusicTrackerEngine private constructor(
         // Strictly reject any YouTube Video playback
         if (YouTubeHelper.isYouTubeVideoPackage(pkg)) return
         if (YouTubeHelper.isYouTubeVideoNotification(pkg, title, artist, album)) return
-        if (_uiState.value.filterOnlyYouTubeMusic && !YouTubeHelper.isYouTubeMusic(pkg)) return
+        if (!acceptsPlayer(pkg)) return
 
         val currentTitle = sessionTrack?.title ?: _uiState.value.trackTitle.trim()
         val currentArtist = sessionTrack?.artist ?: _uiState.value.artist.trim()

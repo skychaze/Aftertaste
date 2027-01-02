@@ -49,6 +49,53 @@ import java.util.concurrent.TimeUnit
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackTrackingTest {
     @Test
+    fun spotifyTracksByDefaultWhileVideoAndOtherAppsAreExcluded() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val engine = newEngine(context, MusicTrackerRepository(database.musicTrackerDao(), database))
+        val session = MediaSession(context, "Spotify default")
+        try {
+            runCurrent()
+            val controller = controller(context, session)
+            val shadow = shadowOf(controller)
+            seedResolvers(context, "Song A", "Artist A")
+            publishMetadata(shadow, "Song A", "Artist A", 180_000L, notify = false)
+            publishState(shadow, PlaybackState.STATE_PLAYING, 0L)
+            session.isActive = true
+            for (pkg in listOf("com.google.android.youtube", "com.amazon.mp3")) {
+                shadow.setPackageName(pkg)
+                engine.onSingleControllerFromNotification(controller)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertFalse(engine.uiState.value.isActivelyPlaying)
+            }
+            shadow.setPackageName("com.spotify.music")
+            engine.onSingleControllerFromNotification(controller)
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+            assertEquals("com.spotify.music", engine.uiState.value.sourcePackage)
+            assertFalse(engine.uiState.value.isYouTubeMusicSource)
+            assertTrue(engine.getCurrentDbSessionId() != null)
+            advancePlayback(6)
+            assertTrue(engine.uiState.value.currentSessionSeconds >= 5L)
+            publishMetadata(shadow, "Advertisement", "Spotify", 30_000L)
+            assertFalse(engine.uiState.value.isActivelyPlaying)
+            assertEquals("Song A", engine.uiState.value.trackTitle)
+        } finally {
+            session.release()
+            engine.onPlaybackPausedOrStopped()
+            shadowOf(Looper.getMainLooper()).idle()
+            runCurrent()
+            settle(engine)
+            cancelEngine(engine)
+            database.close()
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
     fun `seek buffering and new metadata create independent playback sessions`() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val context = ApplicationProvider.getApplicationContext<Context>()
