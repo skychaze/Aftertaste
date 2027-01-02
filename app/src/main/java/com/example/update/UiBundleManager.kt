@@ -519,7 +519,7 @@ class UiBundleManager internal constructor(
 
     companion object {
         /** Bump whenever the Kotlin <-> Midnight WebView JS bridge changes incompatibly. */
-        const val NATIVE_BRIDGE_VERSION = 1
+        const val NATIVE_BRIDGE_VERSION = 2
 
         const val DEFAULT_MANIFEST_URL =
             "https://github.com/skychaze/Aftertaste/releases/download/ota-ui/ui-manifest.json"

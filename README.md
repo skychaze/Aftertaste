@@ -36,7 +36,7 @@ Music listening journal for Android. It tracks active playback, offers controls 
 
 ## What it does
 
-AfterTaste listens to active media sessions and YouTube Music notifications, counts playback time second by second while audio is playing, and stores the result locally in Room. The dashboard has four analytics tabs. Today includes the live player and grouped track feed; History, Insights, and Genres show longer-term listening totals.
+AfterTaste listens to active media sessions and notifications from Spotify and YouTube Music, counts playback time second by second while audio is playing, and stores the result locally in Room. The dashboard has four analytics tabs. Today includes the live player and grouped track feed; History, Insights, and Genres show longer-term listening totals.
 
 Core facts:
 
@@ -44,7 +44,7 @@ Core facts:
 - A per second ticker adds to the current session and the today total, and flushes to the database every 5 seconds.
 - Sessions shorter than 5 seconds are discarded as skips or ghosts, with daily totals rolled back.
 - Track repeats are absorbed into the same session row and counted through `playCount`, so loops render as `2x`, `3x` instead of duplicate rows.
-- YouTube video apps are excluded everywhere. Only YouTube Music counts by default, with an optional toggle to include other music apps.
+- YouTube video apps are excluded everywhere. Spotify and YouTube Music both count by default.
 
 ## What it does not track
 
@@ -59,7 +59,7 @@ Now playing:
 - Live title, artist, album, genre, artwork, and session timer.
 - Live position and duration timeline driven by estimated playback position.
 - Previous, play or pause, and next controls for supported media sessions. A compact player stays available on the other tabs.
-- One tap button to open YouTube Music, with a web fallback to `music.youtube.com`.
+- In Song details, tap **Open in** and choose Spotify or YouTube Music. AfterTaste opens the track when it has an ID for that service. Otherwise it searches for the title and artist. A web link is available if the app cannot open the request.
 - Permission banner that opens the notification listener settings when access is missing.
 
 Today tab:
@@ -140,8 +140,8 @@ The verification skill documents the adb drive recipes for the full screen flow.
 
 The pipeline has four stages.
 
-1. Detect. `MusicNotificationListenerService` subscribes to active media sessions and transport notifications. It forwards YouTube Music controllers to the engine and extracts title, artist, album, and artwork from notification extras when no session token is present.
-2. Decide. `MusicTrackerEngine` checks playback state, package, and metadata. It rejects YouTube video packages, honors the YouTube Music only filter, ignores placeholders, and matches incoming metadata to the current track with normalized title and artist comparison.
+1. Detect. `MusicNotificationListenerService` subscribes to active media sessions and transport notifications. It forwards music controllers to the engine and extracts title, artist, album, and artwork from notification extras when no session token is present.
+2. Decide. `MusicTrackerEngine` checks playback state, package, and metadata. It rejects YouTube video packages, checks the supported player list, ignores placeholders, and matches incoming metadata to the current track with normalized title and artist comparison.
 3. Count. When a new real track starts, the engine inserts a `PlaybackSessionEntity` and starts a 1 second ticker. Every tick increments session seconds and today seconds. Every 5 seconds it flushes to Room. Pause or stop flushes immediately and halts the ticker.
 4. Explain. `MainViewModel` observes the selected tab's date range, queries Room for song and artist aggregates, and corrects sessions that cross midnight at the period boundary. Per second ticks patch only the live timer values instead of rebuilding every chart.
 
@@ -234,7 +234,7 @@ Repository rules worth knowing:
 - Android Studio Ladybug or newer, with Android SDK 36 installed.
 - JDK 21 for unit tests. CI uses Temurin 21. Local test workers auto provision JDK 21 through the Foojay toolchain plugin.
 - A device or emulator running Android 7.0 or newer, API 24 plus.
-- YouTube Music installed for live tracking. Other behavior can be previewed with the sample data seeder.
+- Spotify or YouTube Music installed for live tracking. Other behavior can be previewed with the sample data seeder.
 
 ### Clone and build
 
@@ -276,7 +276,7 @@ Steps:
 1. Open AfterTaste.
 2. Tap the banner action to open system notification listener settings.
 3. Enable AfterTaste in the list.
-4. Return to the app and play something in YouTube Music.
+4. Return to the app and play something in Spotify or YouTube Music.
 
 The service class is `com.example.service.MusicNotificationListenerService` and it requires `BIND_NOTIFICATION_LISTENER_SERVICE`.
 
@@ -309,7 +309,7 @@ GEMINI_API_KEY=your_key_here
 ## Usage
 
 1. Grant notification listener access as described above.
-2. Play music in YouTube Music. The now playing card switches to active, the session timer starts, and the position bar moves.
+2. Play music in Spotify or YouTube Music. The now playing card switches to active, the session timer starts, and the position bar moves.
 3. Pause the music. The timer freezes and the accumulated seconds flush to Room.
 4. Open the Daily tab to see today total, goal progress, and the grouped track feed.
 5. Switch to History, Insights, or Genres for longer views. Choose a period or year, then tap a day or genre to reveal its tracks.
@@ -368,8 +368,7 @@ App shows waiting and never tracks:
 
 - Confirm notification listener access is enabled for AfterTaste, then return to the app. `onResume` rescans sessions.
 - Confirm sound is actually playing. The engine checks `isMusicActive` before accepting notification metadata.
-- Confirm the source is YouTube Music. Main YouTube app playback is rejected by design.
-- If you want Spotify or other players counted, disable the YouTube Music only filter in the app.
+- Confirm the source is Spotify or YouTube Music. Main YouTube app playback is rejected by design.
 
 Track shows wrong genre:
 

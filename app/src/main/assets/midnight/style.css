@@ -4494,3 +4494,36 @@ body {
 #app .field:focus-within { box-shadow: inset 0 0 0 1.5px var(--a); }
 #app .updateBody { overflow-wrap:anywhere; }
 #app .updateBody .notes { white-space:pre-line; max-height:180px; overflow:auto; font-size:14px; }
+
+#app .sheet .paper .musicPicker {
+  display: flex;
+  width: fit-content;
+  min-height: 48px;
+  margin: 14px auto 0;
+  padding: 5px 16px 5px 12px;
+  align-items: center;
+  gap: 9px;
+  border-radius: 28px;
+  box-shadow: inset 0 1px 1px #ffffff52, 0 3px 10px #0001;
+}
+.musicPicker span {
+  position: relative;
+  width: 33px;
+  height: 36px;
+}
+.musicPicker span svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0004;
+}
+.musicPicker span svg:last-child {
+  inset: auto 0 0 auto;
+  outline: 1.5px solid #18201c;
+}
+#app .musicMenu .paper button {
+  min-height: 48px;
+  justify-content: flex-start;
+  gap: 12px;
+}

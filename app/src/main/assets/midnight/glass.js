@@ -18,6 +18,7 @@ const $ = (s) => document.querySelector(s),
     heart: "M12 21 3.5 12C-1 5 7 1 12 7 17 1 25 5 20.5 12Z",
     open: "M14 4h6v6M20 4 10 14M10 5H4v15h15v-6",
     search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5",
+    down: "M5 9l7 7 7-7",
     arrow: "M9 5l7 7-7 7",
     left: "M15 5l-7 7 7 7",
     check: "M4 12l6 6 10-12",
@@ -392,7 +393,7 @@ function dismiss() {
   if (menuOwner) menuOwner.ariaExpanded = "false";
   menuOwner = null;
 }
-function popup(b) {
+function popup(b, list = b.dataset.list, key = b.dataset.key) {
   if (menuOwner === b) {
     dismiss();
     return;
@@ -402,8 +403,9 @@ function popup(b) {
   b.ariaExpanded = "true";
   let m = document.createElement("section");
   m.className = "menu";
+  if (key === "player" || key === "launch") m.classList.add("musicMenu");
   m.role = "menu";
-  let items = JSON.parse(b.dataset.list);
+  let items = JSON.parse(list);
   m.innerHTML =
     '<div class="paper">' +
     items
@@ -412,7 +414,7 @@ function popup(b) {
           '<button role="menuitem" class="' +
           (i == b.dataset.value ? "picked" : "") +
           '" data-go="' +
-          b.dataset.key +
+          key +
           i +
           '">' +
           t +
@@ -440,7 +442,7 @@ function popup(b) {
         : r.top - p.top - m.offsetHeight - 6,
     ) + "px";
   refract(m);
-  let selected = m.firstChild.querySelector(".picked");
+  let selected = m.firstChild.querySelector(".picked") || m.querySelector(".musicMenu button");
   if (selected) {
     m.firstChild.scrollTop = Math.max(0, selected.offsetTop - 95);
     selected.focus({ preventScroll: true });

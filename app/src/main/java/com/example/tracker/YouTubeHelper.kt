@@ -3,6 +3,10 @@ package com.example.tracker
 import java.util.Locale
 
 object YouTubeHelper {
+    const val PACKAGE_SPOTIFY = "com.spotify.music"
+
+    fun isSupportedPlayer(pkg: String) = isYouTubeMusic(pkg) || pkg == PACKAGE_SPOTIFY
+
     // Official YouTube Music Android package
     const val PACKAGE_YOUTUBE_MUSIC = "com.google.android.apps.youtube.music"
 
@@ -46,7 +50,7 @@ object YouTubeHelper {
             "com.jio.media.jiosaavn",
             "com.jio.saavn",
             "com.pandora.android",
-            "com.spotify.music",
+            PACKAGE_SPOTIFY,
             "com.soundcloud.android",
             "com.aspiro.tidal",
             "deezer.android.app"
@@ -71,7 +75,7 @@ object YouTubeHelper {
             .joinToString(" ")
             .lowercase(Locale.ROOT)
         // If not explicit YouTube Music, check if title/text refers to YouTube video/channel
-        if (!isYouTubeMusic(pkg)) {
+        if (pkg != PACKAGE_SPOTIFY && !isYouTubeMusic(pkg)) {
             if (combined.contains("• youtube") ||
                 combined.contains("- youtube") ||
                 combined.contains("| youtube") ||

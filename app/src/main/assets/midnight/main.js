@@ -152,7 +152,7 @@ function receive(data) {
   const current = m.current || {
     id: "",
     title: m.access ? "No music playing" : "Enable tracking",
-    artist: m.access ? "Open YouTube Music" : "Allow notification access",
+    artist: m.access ? "Choose a music app" : "Allow notification access",
     album: "",
     genre: "",
     seconds: 0,
@@ -300,6 +300,14 @@ const heart = (s, i) =>
     s.likes[i] ? "accent" : "",
     (s.likes[i] ? "Unlike " : "Like ") + tracks[i],
   );
+const spotifyMark = '<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="12" fill="#1ed760"/><path d="M5 8.3Q12 6 19.4 9.5 M6 12Q12 10 18 13.1 M7 15.5Q12 14 16.8 16.6" stroke="#101510" stroke-width="1.9" stroke-linecap="round" fill="none"/></svg>';
+const youtubeMark = '<svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24"><circle cx="12" cy="12" r="12" fill="#f00"/><circle cx="12" cy="12" r="8" fill="none" stroke="white"/><path d="M10 8v8l6-4z" fill="white"/></svg>';
+const musicOptions = JSON.stringify([spotifyMark + "Spotify", youtubeMark + "YouTube Music"]);
+const musicPicker = () =>
+  '<button class="tag musicPicker" aria-label="Open song in Spotify or YouTube Music" aria-haspopup="menu" aria-expanded="false" data-key="player" data-list="' +
+  escapeText(musicOptions) + '"><span>' + youtubeMark + spotifyMark +
+  '</span>Open in' + ico("down", 14) + '</button>';
+
 const play = (s, c = "") =>
   btn(
     ico(s.paused ? "play" : "pause", 21, true),
@@ -1063,7 +1071,7 @@ function sheet() {
           link("Edit genre", "edit"),
           "row",
         ) +
-        cta("Open in YouTube Music", "open" + i) +
+        musicPicker() +
         (i === 0 && model.canRepeat
           ? cta("Repeat " + model.repeat.toLowerCase(), "repeat")
           : "");
@@ -1238,11 +1246,16 @@ function goBack() {
   send("overlay", !!s.detail);
   renderOverlay();
 }
-function act(s, g) {
+function act(s, g, anchor) {
   let a = g.replace(/[0-9]+$/, ""),
     n = Number(g.substring(a.length));
   dismiss();
   send("overlay", !!s.detail);
+  function choosePlayer() {
+    if (!model.access) return send("access");
+    popup(anchor, musicOptions, "launch");
+    send("overlay", true);
+  }
   switch (a) {
     case "tab":
       s.offset[s.tab] = sc().scrollTop;
@@ -1263,7 +1276,7 @@ function act(s, g) {
       return send(a);
     case "play":
       return !live || !model.canPlay
-        ? send(model.access ? "open" : "access")
+        ? choosePlayer()
         : send("command", "PLAY_PAUSE");
     case "prev":
       if (model.canPrev) send("command", "PREVIOUS");
@@ -1286,12 +1299,14 @@ function act(s, g) {
       return send("scene", a === "paint" ? backgrounds[n].id : "");
     case "track":
     case "choose":
-      if (!n && !live) return send(model.access ? "open" : "access");
+      if (!n && !live) return choosePlayer();
       s.track = n;
       s.selectedId = items[n].id;
       return show("track");
-    case "open":
-      return send("open", items[n].id);
+    case "player":
+      return send(n === 0 ? "spotify" : "open", s.selectedId);
+    case "launch":
+      return send(n === 0 ? "spotify" : "open", live ? items[0].id : "");
     case "like":
       return send("like", items[n].id + ":" + !s.likes[n]);
     case "edit":
@@ -1384,7 +1399,7 @@ s.el.addEventListener("click", (e) => {
     return;
   }
   const hit = e.target.closest("[data-go]");
-  if (hit) act(s, hit.dataset.go);
+  if (hit) act(s, hit.dataset.go, hit);
   else if (e.target.matches(".shade")) goBack();
   else {
     dismiss();
