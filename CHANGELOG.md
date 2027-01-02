@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.10](https://github.com/skychaze/Aftertaste/compare/v1.3.9...v1.3.10) (2027-01-02)
+
+
+### Features
+
+* track Spotify by default and choose a music app from song details ([#75](https://github.com/skychaze/Aftertaste/issues/75)) ([713644c](https://github.com/skychaze/Aftertaste/commit/713644c9b77d845c2c7cd0c578d94d93b762e754))
+
 ## [1.3.9](https://github.com/skychaze/Aftertaste/compare/v1.3.8...v1.3.9) (2026-12-30)
 
 
